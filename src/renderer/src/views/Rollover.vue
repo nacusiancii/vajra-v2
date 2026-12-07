@@ -336,7 +336,7 @@ function approve(): void {
           <template v-for="(r, i) in shortfalls" :key="r.productId"
             >{{ i > 0 ? ', ' : '' }}<span class="font-medium">{{ r.productName }}</span>
             {{ bags(r, r.closing) }} bags</template
-          >. Sold ahead of stock that is still to arrive — it carries into the next day until the
+          >. If sold ahead of stock that is still to arrive, it carries into the next day until the
           Purchase is entered.
         </p>
       </div>
