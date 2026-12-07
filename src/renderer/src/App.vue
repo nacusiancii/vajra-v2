@@ -3,12 +3,18 @@ import { computed } from 'vue'
 import { RouterView, RouterLink, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { useToastState } from '@/lib/toast'
+import { hideStaleToast, useToastState } from '@/lib/toast'
+import { useBusinessDayQuery } from '@/queries/operations'
+import { formatDayLong } from '@/lib/format'
 
 const route = useRoute()
 const router = useRouter()
 const isHome = computed(() => route.path === '/')
 const toast = useToastState()
+const { data: day } = useBusinessDayQuery()
+
+// A toast from the previous screen should not follow the cashier around.
+router.afterEach(() => hideStaleToast())
 
 function goBack(): void {
   if (window.history.length > 1) router.back()
@@ -32,6 +38,17 @@ function goBack(): void {
         >
           Vajra
         </RouterLink>
+        <!-- Which day is open, on every screen. -->
+        <p
+          v-if="day"
+          class="ml-auto text-sm text-muted-foreground"
+          data-testid="header-business-day"
+        >
+          Business Day
+          <span class="font-medium text-foreground tabular-nums">{{
+            formatDayLong(day.startDate)
+          }}</span>
+        </p>
       </div>
     </header>
     <main class="flex-1">
