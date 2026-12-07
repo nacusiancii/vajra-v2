@@ -1,22 +1,20 @@
 /**
  * Pure End of Day Report builder — multi-sheet `.xlsx` via ExcelJS (ADR-0006).
  *
- * Inputs stay in domain units (money = integer paise; stock = grams). Cell values
- * shown to the shopkeeper are converted at the write boundary only:
- * - Money → rupees with numFmt `0.00`
- * - Stock → default-bag-equivalent units (same as formatStockQty / Rollover UI),
- *   with a header note on the Inventory sheet.
+ * The first two sheets follow the shop's own paper day book:
+ * - **Sales & Purchases** — grouped Credit Sale, Cash Sale, Cash Purchase, Credit
+ *   Purchase. One row per product; then one Total row per order that carries the
+ *   order-level columns (Discount, Additional charges, Total, Cash, UPI, Remarks).
+ *   Every rupee sits on exactly one row, so a column SUM never double-counts.
+ *   Loading goes on the product rows when the per-bag rule reproduces the stored
+ *   total; otherwise the whole amount sits on the order's Total row.
+ * - **Receipts & Payments** — grouped Receipt, Income, Expense, Payment.
+ * Each group ends with a subtotal row of live `SUM` formulas.
  *
- * Live Excel formulas (same-sheet only, cheap + stable):
- * - Summary: Cash net = Cash in − Cash out; UPI net = UPI in − UPI out
- * - Inventory Diff: Closing − Physical (Physical left empty for input)
+ * Inputs stay in domain units (money = integer paise; stock = grams). Cells show
+ * rupees (`0.00`) and default-bag units (Inventory).
  *
- * Everything else stays static from Vajra's projection library (summariseDrawer /
- * InventoryRow). No cross-sheet SUM from Transactions in this slice.
- *
- * Line Items: goods rows from txn_line plus cart-level synthetic rows
- * (loading / additional / discount). Loading is never split across goods lines
- * and is not stored per line in SQLite.
+ * Other live formulas: Summary Cash net / UPI net; Inventory Diff = Closing − Physical.
  */
 
 import ExcelJS from 'exceljs'
@@ -29,28 +27,28 @@ import {
   type Txn,
   type TxnLine
 } from '@domain/transaction'
+import type { Customer } from '@domain/types'
+import type { LoadingChargeRules } from '@domain/settings'
+import { computeLoadingCharge } from '@domain/transaction-rules'
 import { gToKg, paiseToRupees, stockGToDefaultBags } from '@domain/units'
 
-/** Fixed sheet names — pinned by unit tests. */
+/** Fixed sheet names, in workbook order — pinned by unit tests. */
 export const EOD_SHEET_NAMES = [
-  'Summary',
+  'Sales & Purchases',
+  'Receipts & Payments',
   'Inventory',
-  'Transactions',
-  'Line Items',
-  'Money',
+  'Summary',
   'Audit'
 ] as const
 export type EodSheetName = (typeof EOD_SHEET_NAMES)[number]
 
-/** Line kind values on the Line Items sheet (pinned by unit tests). */
-export const EOD_LINE_KINDS = ['goods', 'loading', 'discount', 'additional'] as const
-export type EodLineKind = (typeof EOD_LINE_KINDS)[number]
-
-/** Stock-moving types with cart lines — money-only types belong on the Money sheet. */
-const LINE_ITEMS_TXN_TYPES = new Set(['SA', 'PU', 'ST'])
-
-/** Non-stock money movement types on the Money sheet (RE/PA/IN/EX). */
-const MONEY_TXN_TYPES = new Set<Txn['type']>(['RE', 'PA', 'IN', 'EX'])
+/** Lookups the paper sheets need beyond the ledger itself. */
+export interface EodReportContext {
+  /** Customer Master — place and phone for customer-bound rows. */
+  customers?: Customer[]
+  /** Loading Charge rules — to put Loading on each product row. */
+  loadingRules?: LoadingChargeRules
+}
 
 const MONEY_FMT = '0.00'
 const QTY_FMT = '0.00'
@@ -83,16 +81,6 @@ function rupees(paise: number): number {
 function bagQty(qtyG: number, defaultBagSizeG: number): number {
   if (!defaultBagSizeG) return qtyG
   return stockGToDefaultBags(qtyG, defaultBagSizeG)
-}
-
-function counterparty(t: Txn): string {
-  return t.customerName ?? t.walkinName ?? t.label ?? '—'
-}
-
-function modeLabel(t: Txn): string {
-  if (t.saleMode === 'cash') return 'Cash'
-  if (t.saleMode === 'credit') return 'Credit'
-  return ''
 }
 
 function styleHeaderRow(row: ExcelJS.Row, colCount: number): void {
@@ -251,102 +239,6 @@ function buildInventorySheet(wb: ExcelJS.Workbook, inventory: InventoryRow[]): v
   setColWidths(ws, [16, 22, 12, 12, 12, 12, 12, 12, 12])
 }
 
-function buildTransactionsSheet(wb: ExcelJS.Workbook, txns: Txn[]): void {
-  const ws = wb.addWorksheet('Transactions')
-  const live = txns.filter((t) => !t.voided)
-
-  const headers = [
-    'No.',
-    'Type',
-    'Mode',
-    'Counterparty',
-    'Total (₹)',
-    'Cash in',
-    'UPI in',
-    'Cash out',
-    'UPI out',
-    'Credit',
-    'Discount',
-    'Loading',
-    'Remarks'
-  ]
-  const headerRow = ws.getRow(1)
-  headers.forEach((h, i) => {
-    headerRow.getCell(i + 1).value = h
-  })
-  styleHeaderRow(headerRow, headers.length)
-  ws.views = [{ state: 'frozen', ySplit: 1 }]
-
-  live.forEach((t, i) => {
-    const r = i + 2
-    const excelRow = ws.getRow(r)
-    excelRow.getCell(1).value = displayTxnSerial(t)
-    excelRow.getCell(2).value = TXN_TYPE_LABELS[t.type]
-    excelRow.getCell(3).value = modeLabel(t)
-    excelRow.getCell(4).value = counterparty(t)
-    moneyCell(excelRow.getCell(5), t.total)
-    moneyCell(excelRow.getCell(6), t.cashIn)
-    moneyCell(excelRow.getCell(7), t.upiIn)
-    moneyCell(excelRow.getCell(8), t.cashOut)
-    moneyCell(excelRow.getCell(9), t.upiOut)
-    moneyCell(excelRow.getCell(10), t.creditAmount)
-    moneyCell(excelRow.getCell(11), t.discountAmount)
-    moneyCell(excelRow.getCell(12), t.loadingCharges)
-    excelRow.getCell(13).value = t.remarks ?? ''
-    applyLightBorders(excelRow, headers.length)
-  })
-
-  setColWidths(ws, [10, 14, 10, 22, 12, 12, 12, 12, 12, 12, 12, 12, 24])
-}
-
-/**
- * Money sheet — live (non-voided) Receipts, Payments, Income, Expenses only.
- * No goods cart lines; party is customerName / walk-in / free-form label.
- */
-function buildMoneySheet(wb: ExcelJS.Workbook, txns: Txn[]): void {
-  const ws = wb.addWorksheet('Money')
-  const moneyTxns = txns.filter((t) => !t.voided && MONEY_TXN_TYPES.has(t.type))
-
-  const headers = [
-    'Time',
-    'No.',
-    'Type',
-    'Party',
-    'Cash in',
-    'Cash out',
-    'UPI in',
-    'UPI out',
-    'Discount',
-    'Total (₹)',
-    'Remarks'
-  ]
-  const headerRow = ws.getRow(1)
-  headers.forEach((h, i) => {
-    headerRow.getCell(i + 1).value = h
-  })
-  styleHeaderRow(headerRow, headers.length)
-  ws.views = [{ state: 'frozen', ySplit: 1 }]
-
-  moneyTxns.forEach((t, i) => {
-    const r = i + 2
-    const excelRow = ws.getRow(r)
-    excelRow.getCell(1).value = t.createdAt
-    excelRow.getCell(2).value = displayTxnSerial(t)
-    excelRow.getCell(3).value = TXN_TYPE_LABELS[t.type]
-    excelRow.getCell(4).value = counterparty(t)
-    moneyCell(excelRow.getCell(5), t.cashIn)
-    moneyCell(excelRow.getCell(6), t.cashOut)
-    moneyCell(excelRow.getCell(7), t.upiIn)
-    moneyCell(excelRow.getCell(8), t.upiOut)
-    moneyCell(excelRow.getCell(9), t.discountAmount)
-    moneyCell(excelRow.getCell(10), t.total)
-    excelRow.getCell(11).value = t.remarks ?? ''
-    applyLightBorders(excelRow, headers.length)
-  })
-
-  setColWidths(ws, [24, 8, 12, 22, 12, 12, 12, 12, 12, 12, 24])
-}
-
 function buildAuditSheet(wb: ExcelJS.Workbook, txns: Txn[]): void {
   const ws = wb.addWorksheet('Audit')
   const voided = txns.filter((t) => t.voided)
@@ -372,151 +264,285 @@ function buildAuditSheet(wb: ExcelJS.Workbook, txns: Txn[]): void {
   setColWidths(ws, [28, 22, 12, 28])
 }
 
-/** Whether this Sale should emit a synthetic loading row (cart-level, not per goods line). */
-function saleHasLoadingRow(t: Txn): boolean {
-  return t.type === 'SA' && (t.loadingApplied || t.loadingCharges > 0)
+/** Paper group order on Sales & Purchases (label shown in the first column). */
+const GOODS_GROUPS: { label: string; type: 'SA' | 'PU'; mode: 'cash' | 'credit' }[] = [
+  { label: 'Credit Sale', type: 'SA', mode: 'credit' },
+  { label: 'Cash Sale', type: 'SA', mode: 'cash' },
+  { label: 'Cash Purchase', type: 'PU', mode: 'cash' },
+  { label: 'Credit Purchase', type: 'PU', mode: 'credit' }
+]
+
+/** Paper group order on Receipts & Payments. */
+const MONEY_GROUPS: Txn['type'][] = ['RE', 'IN', 'EX', 'PA']
+
+const TOTAL_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFFAFAFA' }
+}
+const SUBTOTAL_FILL: ExcelJS.Fill = {
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb: 'FFEFEFEF' }
 }
 
-function lineProductLabel(line: TxnLine): string {
-  if (line.side === 'source') return `${line.productName} (source)`
-  if (line.side === 'target') return `${line.productName} (target)`
-  return line.productName
+/** Business Day as the shop writes it: dd-mm-yyyy. */
+function paperDate(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate)
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : isoDate
+}
+
+/** Live rows of one type (and mode), in serial order. */
+function liveOf(txns: Txn[], type: Txn['type'], mode?: 'cash' | 'credit'): Txn[] {
+  return txns
+    .filter((t) => !t.voided && t.type === type && (mode == null || t.saleMode === mode))
+    .sort((a, b) => a.seq - b.seq || a.rev - b.rev)
+}
+
+interface Party {
+  name: string
+  place: string
+  phone: string
+}
+
+function partyOf(t: Txn, customers: Map<number, Customer>): Party {
+  const c = t.customerId != null ? customers.get(t.customerId) : undefined
+  return {
+    name: t.customerName ?? t.walkinName ?? '',
+    place: c?.placeName ?? t.walkinPlace ?? '',
+    phone: c?.phone ?? t.walkinPhone ?? ''
+  }
 }
 
 /**
- * Line Items — live SA/PU/ST only: goods rows from txn_line, then synthetic
- * cart-level rows for loading / additional / discount. Money-only types omitted
- * (sibling Money sheet). Loading is never split across goods lines.
- *
- * Column contract (pinned by unit tests):
- * Time, Order Id, Line Id, Line Kind, Transaction Type, Party Name, Product,
- * Qty, Bag Size, Rate, Amt, Loading Charges, Total.
+ * Loading per product line, or null when it cannot be split honestly.
+ * Loading is stored per Sale only; the per-bag rule (computeLoadingCharge) is a
+ * sum over lines, so each line's share is that rule applied to the line alone.
+ * If the split does not add up to the stored amount (rules changed since the
+ * Sale), the caller puts the whole amount on the order's Total row instead.
  */
-function buildLineItemsSheet(wb: ExcelJS.Workbook, txns: Txn[]): void {
-  const ws = wb.addWorksheet('Line Items')
-  const live = txns.filter((t) => !t.voided && LINE_ITEMS_TXN_TYPES.has(t.type))
+function loadingPerLine(t: Txn, rules: LoadingChargeRules | undefined): number[] | null {
+  if (!rules || t.type !== 'SA' || t.loadingCharges <= 0) return null
+  const shares = t.lines.map((l) =>
+    computeLoadingCharge([{ isLoose: l.isLoose, bagSizeG: l.bagSizeG, qty: l.qty }], rules)
+  )
+  return shares.reduce((a, b) => a + b, 0) === t.loadingCharges ? shares : null
+}
 
-  const headers = [
-    'Time',
-    'Order Id',
-    'Line Id',
-    'Line Kind',
-    'Transaction Type',
-    'Party Name',
-    'Product',
-    'Qty',
-    'Bag Size',
-    'Rate',
-    'Amt',
-    'Loading Charges',
-    'Total'
-  ]
-  const headerRow = ws.getRow(1)
+function writeTitle(ws: ExcelJS.Worksheet, title: string, day: BusinessDay, cols: number): void {
+  ws.getCell(1, 1).value = `${title} — Date: ${paperDate(day.startDate)}`
+  ws.getCell(1, 1).font = { bold: true, size: 13 }
+  ws.mergeCells(1, 1, 1, cols)
+}
+
+function writeHeader(ws: ExcelJS.Worksheet, rowIdx: number, headers: string[]): void {
+  const row = ws.getRow(rowIdx)
   headers.forEach((h, i) => {
-    headerRow.getCell(i + 1).value = h
+    row.getCell(i + 1).value = h
   })
-  styleHeaderRow(headerRow, headers.length)
-  ws.views = [{ state: 'frozen', ySplit: 1 }]
+  styleHeaderRow(row, headers.length)
+  ws.views = [{ state: 'frozen', ySplit: rowIdx }]
+}
 
-  let rowIdx = 2
-  for (const t of live) {
-    const orderId = displayTxnSerial(t)
-    const typeLabel = TXN_TYPE_LABELS[t.type]
-    const party = counterparty(t)
-    const time = t.createdAt ? new Date(t.createdAt) : null
-    const orderStartRow = rowIdx
+function fillRow(row: ExcelJS.Row, cols: number, fill: ExcelJS.Fill): void {
+  for (let c = 1; c <= cols; c++) row.getCell(c).fill = fill
+}
 
-    const writeCommon = (
-      excelRow: ExcelJS.Row,
-      kind: EodLineKind,
-      lineId: string | number
-    ): void => {
-      excelRow.getCell(1).value = time
-      if (time) excelRow.getCell(1).numFmt = 'yyyy-mm-dd hh:mm:ss'
-      excelRow.getCell(2).value = orderId
-      excelRow.getCell(3).value = lineId
-      excelRow.getCell(4).value = kind
-      excelRow.getCell(5).value = typeLabel
-      excelRow.getCell(6).value = party
-    }
+/** Subtotal row: live SUM over [first, last] for each money column. */
+function writeSubtotal(
+  ws: ExcelJS.Worksheet,
+  rowIdx: number,
+  label: string,
+  labelCol: number,
+  sumCols: number[],
+  first: number,
+  last: number,
+  cols: number
+): void {
+  const row = ws.getRow(rowIdx)
+  row.getCell(labelCol).value = `${label} total`
+  for (const c of sumCols) {
+    const letter = ws.getColumn(c).letter
+    const cell = row.getCell(c)
+    cell.value = { formula: `SUM(${letter}${first}:${letter}${last})` }
+    cell.numFmt = MONEY_FMT
+    cell.alignment = { horizontal: 'right' }
+  }
+  row.font = { bold: true }
+  fillRow(row, cols, SUBTOTAL_FILL)
+  applyLightBorders(row, cols)
+}
 
-    for (const line of t.lines) {
-      const excelRow = ws.getRow(rowIdx++)
-      writeCommon(excelRow, 'goods', line.id)
-      excelRow.getCell(7).value = lineProductLabel(line)
-      qtyCell(excelRow.getCell(8), line.qty)
-      if (line.isLoose) {
-        excelRow.getCell(9).value = 'Loose'
-        moneyCell(excelRow.getCell(10), line.perKgRate ?? 0)
-      } else if (line.bagSizeG != null) {
-        qtyCell(excelRow.getCell(9), gToKg(line.bagSizeG))
-        moneyCell(excelRow.getCell(10), line.quintalRate ?? 0)
-      } else {
-        excelRow.getCell(9).value = ''
-        excelRow.getCell(10).value = null
+/** Print each sheet landscape, one page wide. */
+function fitToPageWidth(ws: ExcelJS.Worksheet): void {
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+}
+
+/**
+ * Column contract (pinned by unit tests), A..Q:
+ * Sale type, Sl.No, Party name, Place, Ph.No, Product, Qty, Bag size, Rate, Amount,
+ * Loading, Discount, Additional charges, Total, Cash, UPI, Remarks.
+ */
+export const SALES_PURCHASES_HEADERS = [
+  'Sale type',
+  'Sl.No',
+  'Party name',
+  'Place',
+  'Ph.No',
+  'Product',
+  'Qty',
+  'Bag size',
+  'Rate',
+  'Amount',
+  'Loading',
+  'Discount',
+  'Additional charges',
+  'Total',
+  'Cash',
+  'UPI',
+  'Remarks'
+] as const
+const SP = Object.fromEntries(SALES_PURCHASES_HEADERS.map((h, i) => [h, i + 1])) as Record<
+  (typeof SALES_PURCHASES_HEADERS)[number],
+  number
+>
+/** Header row index on both paper sheets (title on row 1). */
+export const PAPER_HEADER_ROW = 3
+
+function lineQtyCells(row: ExcelJS.Row, line: TxnLine): void {
+  // Bags (or loose kg) as written on paper: 2, not 2.00.
+  row.getCell(SP.Qty).value = line.qty
+  row.getCell(SP.Qty).alignment = { horizontal: 'right' }
+  if (line.isLoose) {
+    row.getCell(SP['Bag size']).value = 'Loose'
+    moneyCell(row.getCell(SP.Rate), line.perKgRate ?? 0)
+  } else if (line.bagSizeG != null) {
+    row.getCell(SP['Bag size']).value = `${gToKg(line.bagSizeG)} kg`
+    row.getCell(SP['Bag size']).alignment = { horizontal: 'right' }
+    moneyCell(row.getCell(SP.Rate), line.quintalRate ?? 0)
+  }
+  moneyCell(row.getCell(SP.Amount), line.lineTotal)
+}
+
+function buildSalesPurchasesSheet(
+  wb: ExcelJS.Workbook,
+  day: BusinessDay,
+  txns: Txn[],
+  customers: Map<number, Customer>,
+  rules: LoadingChargeRules | undefined
+): void {
+  const ws = wb.addWorksheet('Sales & Purchases')
+  const cols = SALES_PURCHASES_HEADERS.length
+  writeTitle(ws, 'Sales & Purchases', day, cols)
+  writeHeader(ws, PAPER_HEADER_ROW, [...SALES_PURCHASES_HEADERS])
+
+  let r = PAPER_HEADER_ROW + 1
+  for (const group of GOODS_GROUPS) {
+    const orders = liveOf(txns, group.type, group.mode)
+    if (orders.length === 0) continue
+    const first = r
+    for (const t of orders) {
+      const party = partyOf(t, customers)
+      const serial = displayTxnSerial(t)
+      const loading = loadingPerLine(t, rules)
+      const common = (row: ExcelJS.Row): void => {
+        row.getCell(SP['Sale type']).value = group.label
+        row.getCell(SP['Sl.No']).value = serial
+        row.getCell(SP['Party name']).value = party.name
+        row.getCell(SP.Place).value = party.place
+        row.getCell(SP['Ph.No']).value = party.phone
       }
-      moneyCell(excelRow.getCell(11), line.lineTotal)
-      // Loading is cart-level only — never split onto goods rows.
-      excelRow.getCell(12).value = null
-      excelRow.getCell(12).numFmt = MONEY_FMT
-      excelRow.getCell(13).value = null
-      excelRow.getCell(13).numFmt = MONEY_FMT
-      applyLightBorders(excelRow, headers.length)
+      t.lines.forEach((line, i) => {
+        const row = ws.getRow(r++)
+        common(row)
+        row.getCell(SP.Product).value = line.productName
+        lineQtyCells(row, line)
+        if (loading) moneyCell(row.getCell(SP.Loading), loading[i])
+        applyLightBorders(row, cols)
+      })
+      // Order Total row: the columns that only make sense for the whole order.
+      const row = ws.getRow(r++)
+      common(row)
+      row.getCell(SP.Product).value = 'Total'
+      if (!loading && t.loadingCharges > 0) moneyCell(row.getCell(SP.Loading), t.loadingCharges)
+      if (t.type === 'SA') moneyCell(row.getCell(SP.Discount), t.discountAmount)
+      moneyCell(row.getCell(SP['Additional charges']), t.additionalCharges)
+      moneyCell(row.getCell(SP.Total), t.total)
+      moneyCell(row.getCell(SP.Cash), t.type === 'SA' ? t.cashIn : t.cashOut)
+      moneyCell(row.getCell(SP.UPI), t.type === 'SA' ? t.upiIn : t.upiOut)
+      row.getCell(SP.Remarks).value = t.remarks ?? ''
+      row.font = { bold: true }
+      fillRow(row, cols, TOTAL_FILL)
+      applyLightBorders(row, cols)
     }
-
-    if (saleHasLoadingRow(t)) {
-      const excelRow = ws.getRow(rowIdx++)
-      writeCommon(excelRow, 'loading', 'loading')
-      excelRow.getCell(7).value = 'Loading Charges'
-      excelRow.getCell(8).value = null
-      excelRow.getCell(9).value = ''
-      excelRow.getCell(10).value = null
-      excelRow.getCell(11).value = null
-      excelRow.getCell(11).numFmt = MONEY_FMT
-      moneyCell(excelRow.getCell(12), t.loadingCharges)
-      excelRow.getCell(13).value = null
-      excelRow.getCell(13).numFmt = MONEY_FMT
-      applyLightBorders(excelRow, headers.length)
-    }
-
-    if (t.additionalCharges > 0) {
-      const excelRow = ws.getRow(rowIdx++)
-      writeCommon(excelRow, 'additional', 'additional')
-      excelRow.getCell(7).value = 'Additional Charges'
-      excelRow.getCell(8).value = null
-      excelRow.getCell(9).value = ''
-      excelRow.getCell(10).value = null
-      moneyCell(excelRow.getCell(11), t.additionalCharges)
-      excelRow.getCell(12).value = null
-      excelRow.getCell(12).numFmt = MONEY_FMT
-      excelRow.getCell(13).value = null
-      excelRow.getCell(13).numFmt = MONEY_FMT
-      applyLightBorders(excelRow, headers.length)
-    }
-
-    if (t.discountAmount > 0 && t.type === 'SA') {
-      const excelRow = ws.getRow(rowIdx++)
-      writeCommon(excelRow, 'discount', 'discount')
-      excelRow.getCell(7).value = 'Discount'
-      excelRow.getCell(8).value = null
-      excelRow.getCell(9).value = ''
-      excelRow.getCell(10).value = null
-      // Positive amount; Line Kind = discount signals reduction of order total.
-      moneyCell(excelRow.getCell(11), t.discountAmount)
-      excelRow.getCell(12).value = null
-      excelRow.getCell(12).numFmt = MONEY_FMT
-      excelRow.getCell(13).value = null
-      excelRow.getCell(13).numFmt = MONEY_FMT
-      applyLightBorders(excelRow, headers.length)
-    }
-
-    // Order Total on the last row of this txn when any line was written.
-    if (rowIdx > orderStartRow) {
-      moneyCell(ws.getRow(rowIdx - 1).getCell(13), t.total)
-    }
+    const sumCols = [
+      SP.Amount,
+      SP.Loading,
+      SP.Discount,
+      SP['Additional charges'],
+      SP.Total,
+      SP.Cash,
+      SP.UPI
+    ]
+    writeSubtotal(ws, r, group.label, SP['Sale type'], sumCols, first, r - 1, cols)
+    r += 2 // blank row between groups, like the paper
   }
 
-  setColWidths(ws, [20, 10, 12, 12, 16, 22, 22, 10, 12, 12, 12, 14, 12])
+  setColWidths(ws, [16, 8, 20, 14, 13, 20, 6, 9, 10, 11, 9, 9, 18, 11, 11, 10, 20])
+}
+
+/** Column contract (pinned by unit tests), A..J. */
+export const RECEIPTS_PAYMENTS_HEADERS = [
+  'Type',
+  'Customer name',
+  'Place',
+  'Ph.No',
+  'Label',
+  'Cash',
+  'UPI',
+  'Less',
+  'Total (incl. less)',
+  'Remarks'
+] as const
+
+function buildReceiptsPaymentsSheet(
+  wb: ExcelJS.Workbook,
+  day: BusinessDay,
+  txns: Txn[],
+  customers: Map<number, Customer>
+): void {
+  const ws = wb.addWorksheet('Receipts & Payments')
+  const cols = RECEIPTS_PAYMENTS_HEADERS.length
+  writeTitle(ws, 'Receipts & Payments', day, cols)
+  writeHeader(ws, PAPER_HEADER_ROW, [...RECEIPTS_PAYMENTS_HEADERS])
+
+  let r = PAPER_HEADER_ROW + 1
+  for (const type of MONEY_GROUPS) {
+    const rows = liveOf(txns, type)
+    if (rows.length === 0) continue
+    const first = r
+    for (const t of rows) {
+      const party = partyOf(t, customers)
+      const cash = t.cashIn + t.cashOut
+      const upi = t.upiIn + t.upiOut
+      const row = ws.getRow(r++)
+      row.getCell(1).value = TXN_TYPE_LABELS[type]
+      row.getCell(2).value = party.name
+      row.getCell(3).value = party.place
+      row.getCell(4).value = party.phone
+      row.getCell(5).value = t.label ?? ''
+      moneyCell(row.getCell(6), cash)
+      moneyCell(row.getCell(7), upi)
+      moneyCell(row.getCell(8), t.discountAmount)
+      moneyCell(row.getCell(9), cash + upi + t.discountAmount)
+      row.getCell(10).value = t.remarks ?? ''
+      applyLightBorders(row, cols)
+    }
+    writeSubtotal(ws, r, TXN_TYPE_LABELS[type], 1, [6, 7, 8, 9], first, r - 1, cols)
+    r += 2
+  }
+
+  setColWidths(ws, [12, 22, 14, 13, 18, 11, 11, 10, 16, 24])
 }
 
 /**
@@ -527,18 +553,20 @@ function buildLineItemsSheet(wb: ExcelJS.Workbook, txns: Txn[]): void {
 export async function buildEodReportXlsx(
   day: BusinessDay,
   txns: Txn[],
-  inventory: InventoryRow[]
+  inventory: InventoryRow[],
+  context: EodReportContext = {}
 ): Promise<ArrayBuffer> {
   const wb = new ExcelJS.Workbook()
   wb.creator = 'Vajra'
   wb.created = new Date()
 
-  buildSummarySheet(wb, day, txns)
+  const customers = new Map((context.customers ?? []).map((c) => [c.id, c]))
+  buildSalesPurchasesSheet(wb, day, txns, customers, context.loadingRules)
+  buildReceiptsPaymentsSheet(wb, day, txns, customers)
   buildInventorySheet(wb, inventory)
-  buildTransactionsSheet(wb, txns)
-  buildLineItemsSheet(wb, txns)
-  buildMoneySheet(wb, txns)
+  buildSummarySheet(wb, day, txns)
   buildAuditSheet(wb, txns)
+  for (const ws of wb.worksheets) fitToPageWidth(ws)
 
   const raw = await wb.xlsx.writeBuffer()
   // ExcelJS may return ArrayBuffer (browser) or Node Buffer; always copy to a

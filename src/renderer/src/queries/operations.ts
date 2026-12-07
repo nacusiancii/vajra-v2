@@ -10,13 +10,23 @@ import type { AppSettings } from '@domain/settings'
 import type { EodExportResult, SavePdfResult } from '@shared/api'
 import { eodReportFilename } from '@shared/eod-filename'
 import { buildEodReportXlsx } from '@shared/eod-xlsx'
+import { ref, readonly } from 'vue'
+
+/**
+ * The last successful End of Day Report export in this app session (file + time),
+ * so Rollover can say "Exported at 20:49". Not persisted: after a restart the
+ * export gate still knows whether the export is current, just not when it ran.
+ */
+const lastEodExportState = ref<{ path: string; at: Date } | null>(null)
+export const lastEodExport = readonly(lastEodExportState)
 
 const KEYS = {
   inventory: ['inventory'] as const,
   businessDay: ['businessDay'] as const,
   settings: ['settings'] as const,
   transactions: ['transactions'] as const,
-  dayEntries: ['dayEntries'] as const
+  dayEntries: ['dayEntries'] as const,
+  drafts: ['drafts'] as const
 }
 
 export function useInventoryQuery(): UseQueryReturnType<InventoryRow[], Error> {
@@ -52,6 +62,7 @@ export function useApproveRollover(): UseMutationReturnType<BusinessDay, Error, 
       void qc.invalidateQueries({ queryKey: KEYS.inventory })
       void qc.invalidateQueries({ queryKey: KEYS.transactions })
       void qc.invalidateQueries({ queryKey: KEYS.dayEntries })
+      void qc.invalidateQueries({ queryKey: KEYS.drafts })
     }
   })
 }
@@ -88,10 +99,21 @@ export function useExportEodReport(): UseMutationReturnType<
       now = new Date()
     }: ExportEodReportInput): Promise<EodExportResult> => {
       try {
-        const buffer = await buildEodReportXlsx(day, txns, inventory)
+        // Place/phone come from the Customer Master; per-line Loading from Settings.
+        const [customers, settings] = await Promise.all([
+          window.api.listCustomers(),
+          window.api.getSettings()
+        ])
+        const buffer = await buildEodReportXlsx(day, txns, inventory, {
+          customers,
+          loadingRules: settings.loadingCharge
+        })
         const filename = eodReportFilename(now)
         const result = await window.api.exportEodReport({ data: buffer, filename })
-        if (result.ok) await window.api.recordEodExport()
+        if (result.ok) {
+          await window.api.recordEodExport()
+          lastEodExportState.value = { path: result.path, at: now }
+        }
         return result
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Could not build export'

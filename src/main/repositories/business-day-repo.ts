@@ -163,7 +163,7 @@ export class BusinessDayRepo {
 
   /**
    * Approve the Rollover: freeze the live projection as the next day's Opening Stock,
-   * wipe the closing day's transactional data and Journals, close it, and open the next
+   * wipe the closing day's transactional data, Journals and Drafts, close it, and open the next
    * Business Day with the explicit `nextStartDate` (YYYY-MM-DD) from the UI.
    * Requires a fresh EOD export matching the current ledger generation.
    * Returns the newly opened day.
@@ -178,6 +178,8 @@ export class BusinessDayRepo {
 
     const tx = this.db.transaction(() => {
       this.db.prepare(`DELETE FROM journal WHERE business_day_id = ?`).run(day.id)
+      // Drafts are day-scoped and discarded at Rollover (ADR-0010).
+      this.db.prepare(`DELETE FROM draft WHERE business_day_id = ?`).run(day.id)
       this.db
         .prepare(
           `DELETE FROM txn_line WHERE txn_id IN (SELECT id FROM txn WHERE business_day_id = ?)`
@@ -199,9 +201,10 @@ export class BusinessDayRepo {
         `INSERT INTO opening_stock (business_day_id, product_id, qty) VALUES (?, ?, ?)`
       )
       for (const row of closing) {
-        // Carry every product forward; clamp projected-negative to 0 so a new day never
-        // opens already in deficit (ADR-0005 surfaces the deficit; it does not persist it).
-        insertOpening.run(nextId, row.productId, Math.max(0, row.closing))
+        // Carry every product forward as-is, negative included: selling stock that is
+        // still to arrive is normal, and the shortfall must survive into the next day
+        // (ADR-0005 — Opening Stock is the projection's frozen result).
+        insertOpening.run(nextId, row.productId, row.closing)
       }
       return nextId
     })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { Download, RefreshCcw } from '@lucide/vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { Check, Download, RefreshCcw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,6 +24,7 @@ import {
 import { useDraftsQuery, useTransactionsQuery } from '@/queries/transactions'
 import { useDayEntriesQuery } from '@/queries/journals'
 import {
+  lastEodExport,
   useInventoryQuery,
   useBusinessDayQuery,
   useApproveRollover,
@@ -31,7 +32,7 @@ import {
   useUpdateOpenBusinessDayStartDate
 } from '@/queries/operations'
 import { showToast } from '@/lib/toast'
-import { formatRupees, formatStockQty } from '@/lib/format'
+import { formatDayLong, formatRupees, formatStockQty } from '@/lib/format'
 import { userFacingError } from '@/lib/utils'
 import { canApproveRollover, summariseDrawer } from '@domain/transaction'
 import {
@@ -40,6 +41,13 @@ import {
   preselectNextBusinessDayStartDate,
   validateNextBusinessDayStartDate
 } from '@domain/business-day'
+
+/**
+ * Rollover in three steps, in the order the shopkeeper does them:
+ * 1. Export the End of Day Report (repeat after any late entry).
+ * 2. Check the day: money, stock (shortfalls in red), Drafts that will be dropped.
+ * 3. Start the next Business Day (date preselected; change only when needed).
+ */
 
 const router = useRouter()
 const { data: day } = useBusinessDayQuery()
@@ -54,9 +62,10 @@ const exportEod = useExportEodReport()
 const confirmOpen = ref(false)
 const exporting = ref(false)
 const nextStartDate = ref('')
+const changingNextDate = ref(false)
 const editStartDate = ref('')
+const editingStartDate = ref(false)
 const editDateError = ref<string | null>(null)
-const editDateSaved = ref(false)
 
 const today = localToday()
 
@@ -64,8 +73,26 @@ const txns = computed(() => transactions.value ?? [])
 const inv = computed(() => inventory.value ?? [])
 const draftList = computed(() => drafts.value ?? [])
 const drawer = computed(() => summariseDrawer(txns.value))
+const shortfalls = computed(() => inv.value.filter((r) => r.closing < 0))
 
 const exportFresh = computed(() => (day.value ? canApproveRollover(day.value) : false))
+/** Ledger changes (new entries or edits) since the last export; 0 when never exported. */
+const changesSinceExport = computed(() => {
+  const d = day.value
+  if (!d || d.lastExportGeneration === null) return 0
+  return d.ledgerGeneration - d.lastExportGeneration
+})
+const exportedAt = computed(() =>
+  lastEodExport.value && exportFresh.value
+    ? lastEodExport.value.at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    : null
+)
+const exportedFile = computed(() => {
+  const p = lastEodExport.value?.path
+  if (!p) return null
+  const parts = p.split(/[/\\]/).filter(Boolean)
+  return parts.slice(-2).join('/')
+})
 
 const dateMin = computed(() =>
   day.value ? minNextBusinessDayStartDate(day.value.startDate, today) : today
@@ -84,22 +111,25 @@ const canApprove = computed(
 
 const hasJournal = computed(() => (dayEntries.value ?? []).some((e) => e.kind === 'journal'))
 
-/** Hide while the day-list is loading so a Journal cannot flash the empty-day editor. */
+/** The open day's own date may be corrected only before anything is recorded on it. */
 const canEditStartDate = computed(
   () => !dayEntriesLoading.value && txns.value.length === 0 && !hasJournal.value
 )
-const hasDraftsBlockingDate = computed(() => draftList.value.length > 0)
 
-// Preselect when the open Business Day loads (or changes after a prior rollover).
 watch(
   () => day.value?.startDate,
   (startDate) => {
     if (!startDate) return
     nextStartDate.value = preselectNextBusinessDayStartDate(startDate, today)
     editStartDate.value = startDate
+    changingNextDate.value = false
   },
   { immediate: true }
 )
+
+function bags(row: { defaultBagSizeG: number }, g: number): string {
+  return formatStockQty(g, row.defaultBagSizeG)
+}
 
 async function exportReport(): Promise<void> {
   if (!day.value || exporting.value) return
@@ -111,10 +141,7 @@ async function exportReport(): Promise<void> {
       inventory: inv.value
     })
     if (result.ok) {
-      const parts = result.path.split(/[/\\]/).filter(Boolean)
-      const label =
-        parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : result.path
-      showToast(`Exported to ${label}`, 'success')
+      showToast(`Exported to ${exportedFile.value ?? result.path}`, 'success')
     } else {
       showToast(result.error || 'Export failed', 'error')
     }
@@ -125,14 +152,13 @@ async function exportReport(): Promise<void> {
 
 function saveStartDate(): void {
   editDateError.value = null
-  editDateSaved.value = false
-  if (hasDraftsBlockingDate.value) {
+  if (draftList.value.length > 0) {
     editDateError.value = 'Clear Drafts before changing the Business Day date'
     return
   }
   updateOpenStartDate.mutate(editStartDate.value, {
     onSuccess: () => {
-      editDateSaved.value = true
+      editingStartDate.value = false
     },
     onError: (err) => {
       editDateError.value = userFacingError(err, 'Could not update Business Day date')
@@ -145,6 +171,7 @@ function approve(): void {
   approveRollover.mutate(nextStartDate.value, {
     onSuccess: () => {
       confirmOpen.value = false
+      showToast(`Business Day ${formatDayLong(nextStartDate.value)} is open`, 'success')
       void router.push('/')
     }
   })
@@ -152,201 +179,313 @@ function approve(): void {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-8" data-testid="rollover-page">
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <RefreshCcw class="size-6" />
-        <div>
-          <h1 class="text-2xl font-semibold tracking-tight">Rollover</h1>
-          <p class="text-sm text-muted-foreground">
-            Business Day {{ day?.startDate }} — review the report, then approve to start the next
-            day.
+  <div class="mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 py-8" data-testid="rollover-page">
+    <!-- Title: which day is being closed -->
+    <div class="flex items-start gap-3">
+      <RefreshCcw class="mt-1 size-6" />
+      <div class="flex-1">
+        <h1 class="text-2xl font-semibold tracking-tight">
+          Close {{ day ? formatDayLong(day.startDate) : '' }}
+        </h1>
+        <p class="text-sm text-muted-foreground">
+          Export the report, check the day, then start the next Business Day.
+          <button
+            v-if="canEditStartDate && !editingStartDate"
+            type="button"
+            class="ml-1 underline underline-offset-2 hover:text-foreground"
+            data-testid="edit-bizday-date-toggle"
+            @click="editingStartDate = true"
+          >
+            Wrong date for today?
+          </button>
+        </p>
+        <!-- Empty-day correction: only before anything is recorded on this day -->
+        <div
+          v-if="canEditStartDate && editingStartDate"
+          class="mt-3 flex flex-wrap items-end gap-2"
+          data-testid="edit-bizday-date-section"
+        >
+          <div class="flex flex-col gap-1">
+            <Label for="edit-bizday-date" class="text-xs">This Business Day's date</Label>
+            <Input
+              id="edit-bizday-date"
+              v-model="editStartDate"
+              type="date"
+              class="w-44"
+              data-testid="edit-bizday-date-input"
+              :disabled="updateOpenStartDate.isPending.value"
+            />
+          </div>
+          <Button
+            type="button"
+            data-testid="edit-bizday-date-save"
+            :disabled="
+              updateOpenStartDate.isPending.value ||
+              !editStartDate ||
+              editStartDate === day?.startDate
+            "
+            @click="saveStartDate"
+          >
+            Save date
+          </Button>
+          <Button type="button" variant="ghost" @click="editingStartDate = false">Cancel</Button>
+          <p
+            v-if="editDateError"
+            class="w-full text-sm text-destructive"
+            data-testid="edit-bizday-date-error"
+          >
+            {{ editDateError }}
           </p>
         </div>
       </div>
-      <Button
-        variant="outline"
-        data-testid="eod-export"
-        :disabled="exporting"
-        @click="exportReport"
-      >
-        <Download class="mr-2 size-4" /> Export Report (Excel)
-      </Button>
     </div>
 
-    <!-- Export-gate notice when Approve is blocked -->
-    <div
-      v-if="!exportFresh"
-      class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
-      data-testid="rollover-export-gate-info"
-      role="status"
-    >
-      <p class="font-medium">Export Report before approving</p>
-      <p class="mt-1 text-amber-900/90 dark:text-amber-100/90">
-        Approve Rollover is available only after a successful Export Report that includes the latest
-        finished transactions. If you record more sales or other ledger work, export again — you may
-        repeat Export Report as often as needed until you are satisfied.
-      </p>
-    </div>
-
-    <!-- Empty-day startDate edit: only when no finished transactions -->
-    <div
-      v-if="canEditStartDate"
-      class="flex flex-col gap-2 rounded-md border p-4"
-      data-testid="edit-bizday-date-section"
-    >
-      <Label for="edit-bizday-date" class="text-sm font-medium">Business Day date</Label>
-      <p class="text-xs text-muted-foreground">
-        No finished transactions yet — you can correct this Business Day's start date. Must be today
-        or later, and after the previous closed day when one exists.
-      </p>
-      <p
-        v-if="hasDraftsBlockingDate"
-        class="text-sm text-amber-700"
-        data-testid="edit-bizday-drafts-hint"
-      >
-        Clear Drafts first before changing the date.
-      </p>
-      <div class="flex flex-wrap items-end gap-2">
-        <Input
-          id="edit-bizday-date"
-          v-model="editStartDate"
-          type="date"
-          class="w-44"
-          data-testid="edit-bizday-date-input"
-          :disabled="hasDraftsBlockingDate || updateOpenStartDate.isPending.value"
-        />
-        <Button
-          type="button"
-          data-testid="edit-bizday-date-save"
-          :disabled="
-            hasDraftsBlockingDate ||
-            updateOpenStartDate.isPending.value ||
-            !editStartDate ||
-            editStartDate === day?.startDate
-          "
-          @click="saveStartDate"
-        >
-          Save date
-        </Button>
+    <!-- Step 1: Export -->
+    <section class="rounded-lg border p-4" data-testid="rollover-step-export">
+      <div class="flex flex-wrap items-center gap-4">
         <span
-          v-if="editDateSaved"
-          class="text-sm text-green-600"
-          data-testid="edit-bizday-date-saved"
+          class="flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
+          :class="exportFresh ? 'bg-green-600 text-white' : 'bg-muted text-foreground'"
         >
-          Saved
+          <Check v-if="exportFresh" class="size-4" />
+          <template v-else>1</template>
         </span>
+        <div class="min-w-0 flex-1">
+          <h2 class="font-semibold">Export the End of Day Report</h2>
+          <p
+            v-if="exportFresh"
+            class="text-sm text-green-700 dark:text-green-400"
+            data-testid="rollover-export-status"
+          >
+            Exported{{ exportedAt ? ` at ${exportedAt}` : '' }} — includes every entry so far{{
+              exportedFile ? ` (${exportedFile})` : ''
+            }}.
+          </p>
+          <p
+            v-else
+            class="text-sm text-amber-700 dark:text-amber-400"
+            data-testid="rollover-export-gate-info"
+            role="status"
+          >
+            <template v-if="changesSinceExport > 0">
+              {{ changesSinceExport }} {{ changesSinceExport === 1 ? 'change' : 'changes' }} since
+              the last export — export again before closing the day.
+            </template>
+            <template v-else>Not exported yet. You can export as often as you like.</template>
+          </p>
+        </div>
+        <Button
+          :variant="exportFresh ? 'outline' : 'default'"
+          data-testid="eod-export"
+          :disabled="exporting"
+          @click="exportReport"
+        >
+          <Download class="mr-2 size-4" />
+          {{ exportFresh ? 'Export again' : 'Export report' }}
+        </Button>
       </div>
-      <p v-if="editDateError" class="text-sm text-destructive" data-testid="edit-bizday-date-error">
-        {{ editDateError }}
-      </p>
-    </div>
+    </section>
 
-    <!-- Drawer summary -->
-    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <div class="rounded-md border p-3">
-        <p class="text-xs uppercase text-muted-foreground">Cash net</p>
-        <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.cashNet) }}</p>
+    <!-- Step 2: Check the day -->
+    <section class="flex flex-col gap-4 rounded-lg border p-4" data-testid="rollover-step-check">
+      <div class="flex items-center gap-4">
+        <span
+          class="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold"
+          >2</span
+        >
+        <div>
+          <h2 class="font-semibold">Check the day</h2>
+          <p class="text-sm text-muted-foreground">
+            Tally the drawer and the stock against the report. Missed a sale? Enter it, then export
+            again.
+          </p>
+        </div>
       </div>
-      <div class="rounded-md border p-3">
-        <p class="text-xs uppercase text-muted-foreground">UPI net</p>
-        <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.upiNet) }}</p>
-      </div>
-      <div class="rounded-md border p-3">
-        <p class="text-xs uppercase text-muted-foreground">Credit Sales</p>
-        <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.creditSales) }}</p>
-      </div>
-      <div class="rounded-md border p-3">
-        <p class="text-xs uppercase text-muted-foreground">Credit Purchases</p>
-        <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.creditPurchases) }}</p>
-      </div>
-    </div>
 
-    <!-- Closing stock preview -->
-    <div>
-      <h2 class="mb-2 font-semibold">Closing stock → next day's Opening Stock</h2>
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="rounded-md border p-3">
+          <p class="text-xs uppercase text-muted-foreground">Cash net</p>
+          <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.cashNet) }}</p>
+        </div>
+        <div class="rounded-md border p-3">
+          <p class="text-xs uppercase text-muted-foreground">UPI net</p>
+          <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.upiNet) }}</p>
+        </div>
+        <div class="rounded-md border p-3">
+          <p class="text-xs uppercase text-muted-foreground">Credit Sales</p>
+          <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.creditSales) }}</p>
+        </div>
+        <div class="rounded-md border p-3">
+          <p class="text-xs uppercase text-muted-foreground">Credit Purchases</p>
+          <p class="text-xl font-semibold tabular-nums">
+            {{ formatRupees(drawer.creditPurchases) }}
+          </p>
+        </div>
+      </div>
+
+      <div
+        v-if="shortfalls.length > 0"
+        class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-100"
+        data-testid="rollover-shortfalls"
+      >
+        <p class="font-medium">
+          {{ shortfalls.length }}
+          {{ shortfalls.length === 1 ? 'product is' : 'products are' }} below zero stock
+        </p>
+        <p class="mt-1">
+          <template v-for="(r, i) in shortfalls" :key="r.productId"
+            >{{ i > 0 ? ', ' : '' }}<span class="font-medium">{{ r.productName }}</span>
+            {{ bags(r, r.closing) }} bags</template
+          >. Sold ahead of stock that is still to arrive — it carries into the next day until the
+          Purchase is entered.
+        </p>
+      </div>
+
+      <div
+        v-if="draftList.length > 0"
+        class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100"
+        data-testid="rollover-drafts"
+      >
+        <p class="font-medium">
+          {{ draftList.length }} {{ draftList.length === 1 ? 'Draft' : 'Drafts' }} will be discarded
+        </p>
+        <p class="mt-1">
+          {{ draftList.map((d) => d.counterpartyLabel).join(', ') }} — Drafts are not on the report
+          and do not carry over.
+          <RouterLink to="/" class="underline underline-offset-2">Finish them on Home</RouterLink>
+          first if they are real sales.
+        </p>
+      </div>
+
       <div class="rounded-md border">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Product</TableHead>
               <TableHead class="text-right">Opening</TableHead>
-              <TableHead class="text-right">Closing</TableHead>
+              <TableHead class="text-right">Purchased</TableHead>
+              <TableHead class="text-right">Sold</TableHead>
+              <TableHead class="text-right">Transfer</TableHead>
+              <TableHead class="text-right">Closing → next day</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             <TableRow v-if="inv.length === 0">
-              <TableCell :colspan="3" class="py-6 text-center text-muted-foreground">
+              <TableCell :colspan="6" class="py-6 text-center text-muted-foreground">
                 No products in the catalog.
               </TableCell>
             </TableRow>
-            <TableRow v-for="row in inv" :key="row.productId">
+            <TableRow
+              v-for="row in inv"
+              :key="row.productId"
+              :class="row.closing < 0 ? 'bg-red-50 dark:bg-red-950/30' : ''"
+              data-testid="rollover-stock-row"
+            >
               <TableCell>{{ row.productName }}</TableCell>
+              <TableCell class="text-right tabular-nums">{{ bags(row, row.opening) }}</TableCell>
+              <TableCell class="text-right tabular-nums">{{ bags(row, row.purchased) }}</TableCell>
+              <TableCell class="text-right tabular-nums">{{ bags(row, row.sold) }}</TableCell>
               <TableCell class="text-right tabular-nums">{{
-                formatStockQty(row.opening, row.defaultBagSizeG)
+                bags(row, row.transferIn - row.transferOut)
               }}</TableCell>
-              <TableCell class="text-right font-semibold tabular-nums">
-                {{ formatStockQty(Math.max(0, row.closing), row.defaultBagSizeG) }}
+              <TableCell
+                class="text-right font-semibold tabular-nums"
+                :class="row.closing < 0 ? 'text-red-700 dark:text-red-400' : ''"
+              >
+                {{ bags(row, row.closing) }}
               </TableCell>
             </TableRow>
           </TableBody>
         </Table>
       </div>
-    </div>
+    </section>
 
-    <div class="flex flex-col gap-4 border-t pt-4 sm:flex-row sm:items-end sm:justify-between">
-      <div class="flex flex-col gap-3">
-        <p class="max-w-xl text-sm text-muted-foreground">
-          Approving wipes this day's transactions and opens the next Business Day with the closing
-          stock above as its Opening Stock. A fresh Export Report is required first (including empty
-          days) so the day book file always exists.
-        </p>
-        <div class="flex max-w-xs flex-col gap-1.5">
-          <Label for="next-business-day">Next Business Day</Label>
-          <Input
-            id="next-business-day"
-            v-model="nextStartDate"
-            type="date"
-            :min="dateMin"
-            data-testid="rollover-next-start-date"
-            class="w-full"
-          />
-          <p
-            v-if="nextStartDate && !dateValidation.ok"
-            class="text-sm text-destructive"
-            data-testid="rollover-next-date-error"
-          >
-            {{ dateValidation.reason }}
+    <!-- Step 3: Start the next day -->
+    <section class="rounded-lg border p-4" data-testid="rollover-step-approve">
+      <div class="flex flex-wrap items-center gap-4">
+        <span
+          class="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold"
+          >3</span
+        >
+        <div class="min-w-0 flex-1">
+          <h2 class="font-semibold">Start the next Business Day</h2>
+          <p v-if="!changingNextDate" class="text-sm text-muted-foreground">
+            Opens
+            <span class="font-medium text-foreground" data-testid="rollover-next-date-label">{{
+              formatDayLong(nextStartDate)
+            }}</span>
+            with the closing stock above.
+            <button
+              type="button"
+              class="ml-1 underline underline-offset-2 hover:text-foreground"
+              data-testid="rollover-next-date-change"
+              @click="changingNextDate = true"
+            >
+              Change
+            </button>
           </p>
+          <div v-else class="mt-1 flex flex-col gap-1">
+            <Label for="next-business-day" class="text-xs">Next Business Day</Label>
+            <Input
+              id="next-business-day"
+              v-model="nextStartDate"
+              type="date"
+              :min="dateMin"
+              data-testid="rollover-next-start-date"
+              class="w-44"
+            />
+            <p
+              v-if="nextStartDate && !dateValidation.ok"
+              class="text-sm text-destructive"
+              data-testid="rollover-next-date-error"
+            >
+              {{ dateValidation.reason }}
+            </p>
+          </div>
         </div>
+        <Button
+          size="lg"
+          data-testid="rollover-approve-open"
+          :disabled="!canApprove"
+          @click="confirmOpen = true"
+        >
+          Close day &amp; start next
+        </Button>
       </div>
-      <Button
-        size="lg"
-        data-testid="rollover-approve-open"
-        :disabled="!canApprove"
-        @click="confirmOpen = true"
-      >
-        Approve Rollover
-      </Button>
-    </div>
+    </section>
 
     <Dialog :open="confirmOpen" @update:open="(v) => (confirmOpen = v)">
       <DialogContent data-testid="rollover-confirm">
         <DialogHeader>
-          <DialogTitle>Approve Rollover?</DialogTitle>
-          <DialogDescription>
-            This finalises Business Day {{ day?.startDate }}. Today's transactions and Journals will
-            be wiped and are not on this End of Day Report. A new Business Day will open on
-            <span class="font-medium tabular-nums" data-testid="rollover-confirm-next-date">{{
-              nextStartDate
-            }}</span
-            >. This cannot be undone.
+          <DialogTitle>Close {{ day ? formatDayLong(day.startDate) : '' }}?</DialogTitle>
+          <DialogDescription as="div" class="flex flex-col gap-2">
+            <p>
+              Today's entries are in the End of Day Report you exported and will be cleared from
+              Vajra. Journals are not on this End of Day Report and will be wiped too.
+            </p>
+            <ul class="list-disc pl-5">
+              <li>
+                Next Business Day:
+                <span class="font-medium tabular-nums" data-testid="rollover-confirm-next-date">{{
+                  formatDayLong(nextStartDate)
+                }}</span>
+              </li>
+              <li v-if="shortfalls.length > 0">
+                {{ shortfalls.length }}
+                {{ shortfalls.length === 1 ? 'product carries' : 'products carry' }} over below zero
+              </li>
+              <li v-if="draftList.length > 0">
+                {{ draftList.length }} {{ draftList.length === 1 ? 'Draft' : 'Drafts' }} will be
+                discarded
+              </li>
+            </ul>
+            <p>This cannot be undone.</p>
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" @click="confirmOpen = false">Cancel</Button>
           <Button data-testid="rollover-approve-confirm" :disabled="!canApprove" @click="approve">
-            Approve &amp; Start Next Day
+            Close day &amp; start next
           </Button>
         </DialogFooter>
       </DialogContent>

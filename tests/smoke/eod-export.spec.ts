@@ -89,7 +89,7 @@ test('Rollover Export Report writes *_eod_report.xlsx with expected sheets', asy
   await wb.xlsx.readFile(filePath)
   const sheetNames = wb.worksheets.map((ws) => ws.name)
   expect(sheetNames).toEqual(
-    expect.arrayContaining(['Summary', 'Inventory', 'Transactions', 'Audit'])
+    expect.arrayContaining(['Sales & Purchases', 'Receipts & Payments', 'Inventory', 'Audit'])
   )
 
   // Toast confirms silent write (folder name VajraExports under temp userData).

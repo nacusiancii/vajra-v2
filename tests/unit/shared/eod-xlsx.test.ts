@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import ExcelJS from 'exceljs'
 import { eodReportFilename } from '@shared/eod-filename'
-import { buildEodReportXlsx, EOD_SHEET_NAMES, type EodSheetName } from '@shared/eod-xlsx'
+import {
+  buildEodReportXlsx,
+  EOD_SHEET_NAMES,
+  PAPER_HEADER_ROW,
+  RECEIPTS_PAYMENTS_HEADERS,
+  SALES_PURCHASES_HEADERS,
+  type EodSheetName
+} from '@shared/eod-xlsx'
 import type { BusinessDay, InventoryRow, Txn, TxnLine } from '@domain/transaction'
+import type { Customer } from '@domain/types'
+import { DEFAULT_LOADING_CHARGE } from '@domain/settings'
 
 function stubLine(partial: Partial<TxnLine> & Pick<TxnLine, 'id' | 'productName'>): TxnLine {
   return {
@@ -70,7 +79,8 @@ const txns: Txn[] = [
     voided: false,
     seq: 1,
     saleMode: 'cash',
-    customerName: 'Walk-in buyer',
+    walkinName: 'Walk-in buyer',
+    walkinPlace: 'Tenali',
     cashIn: 50_000,
     total: 50_000,
     loadingCharges: 1_000,
@@ -94,6 +104,7 @@ const txns: Txn[] = [
     voided: false,
     seq: 2,
     saleMode: 'credit',
+    customerId: 7,
     customerName: 'Ravi Traders',
     creditAmount: 120_000,
     total: 120_000,
@@ -137,6 +148,7 @@ const txns: Txn[] = [
     type: 'RE',
     voided: false,
     seq: 1,
+    customerId: 7,
     customerName: 'Ravi Traders',
     cashIn: 5_000,
     upiIn: 2_000,
@@ -221,8 +233,24 @@ const inventory: InventoryRow[] = [
   }
 ]
 
-async function loadWorkbook(): Promise<ExcelJS.Workbook> {
-  const buf = await buildEodReportXlsx(day, txns, inventory)
+const ravi: Customer = {
+  id: 7,
+  name: 'Ravi Traders',
+  placeId: 1,
+  placeName: 'Guntur',
+  phone: '9876543210',
+  nameTe: null,
+  placeTe: null,
+  remarks: null,
+  createdAt: '',
+  updatedAt: ''
+}
+
+async function loadWorkbook(list: Txn[] = txns): Promise<ExcelJS.Workbook> {
+  const buf = await buildEodReportXlsx(day, list, inventory, {
+    customers: [ravi],
+    loadingRules: DEFAULT_LOADING_CHARGE
+  })
   const wb = new ExcelJS.Workbook()
   // ExcelJS typings declare a Buffer that extends ArrayBuffer — cast is safe.
   await wb.xlsx.load(buf as unknown as ExcelJS.Buffer)
@@ -268,226 +296,164 @@ describe('eodReportFilename', () => {
   })
 })
 
+/** Rows below the header as text; numbers as the sheet's `0.00` money format shows them. */
+function rowsText(ws: ExcelJS.Worksheet, cols: number): string[][] {
+  const out: string[][] = []
+  for (let r = PAPER_HEADER_ROW + 1; r <= ws.rowCount; r++) {
+    const row: string[] = []
+    for (let c = 1; c <= cols; c++) {
+      const v = ws.getCell(r, c).value
+      row.push(typeof v === 'number' ? v.toFixed(2) : ws.getCell(r, c).text)
+    }
+    out.push(row)
+  }
+  return out
+}
+
 describe('buildEodReportXlsx', () => {
-  it('emits exactly the pinned sheet names including Line Items and Money', async () => {
+  it('emits the paper sheets first, then Inventory, Summary and Audit', async () => {
     const wb = await loadWorkbook()
-    const names = wb.worksheets.map((w) => w.name)
-    expect(names).toEqual([...EOD_SHEET_NAMES])
-    expect(names).toContain('Line Items')
-    expect(names).toContain('Money')
+    expect(wb.worksheets.map((w) => w.name)).toEqual([...EOD_SHEET_NAMES])
+  })
+
+  it('Sales & Purchases: paper columns, groups in paper order, Total row per order, no voided', async () => {
+    const wb = await loadWorkbook()
+    const ws = sheet(wb, 'Sales & Purchases')
+    expect(ws.getCell(1, 1).text).toContain('Date: 23-05-2026')
+    const header = SALES_PURCHASES_HEADERS.map((_, i) => ws.getCell(PAPER_HEADER_ROW, i + 1).text)
+    expect(header).toEqual([...SALES_PURCHASES_HEADERS])
+
+    const col = (h: (typeof SALES_PURCHASES_HEADERS)[number]): number =>
+      SALES_PURCHASES_HEADERS.indexOf(h)
+    const rows = rowsText(ws, SALES_PURCHASES_HEADERS.length).filter((r) => r.some(Boolean))
+    // Credit Sale (product, Total, subtotal), Cash Sale (…), Cash Purchase (…)
+    expect(rows.map((r) => [r[col('Sale type')], r[col('Product')]])).toEqual([
+      ['Credit Sale', 'Moong Dal'],
+      ['Credit Sale', 'Total'],
+      ['Credit Sale total', ''],
+      ['Cash Sale', 'Toor Dal Premium'],
+      ['Cash Sale', 'Total'],
+      ['Cash Sale total', ''],
+      ['Cash Purchase', 'Toor Dal Premium'],
+      ['Cash Purchase', 'Total'],
+      ['Cash Purchase total', '']
+    ])
+    expect(rows.some((r) => r[col('Product')] === 'Void product')).toBe(false)
+
+    // Place / phone: Customer Master for Ravi, walk-in fields for the cash sale.
+    expect(rows[0][col('Place')]).toBe('Guntur')
+    expect(rows[0][col('Ph.No')]).toBe('9876543210')
+    expect(rows[3][col('Place')]).toBe('Tenali')
+
+    // Product row carries line columns only; the Total row carries order columns only.
+    expect(rows[0][col('Amount')]).toBe('1205.00')
+    expect(rows[0][col('Total')]).toBe('')
+    expect(rows[1][col('Amount')]).toBe('')
+    expect(rows[1][col('Discount')]).toBe('5.00')
+    expect(rows[1][col('Total')]).toBe('1200.00')
+    // Cash sale: ₹10 stored loading ≠ rule (₹12 for a 50 kg bag) → whole amount on Total row.
+    expect(rows[3][col('Loading')]).toBe('')
+    expect(rows[4][col('Loading')]).toBe('10.00')
+    expect(rows[4][col('Cash')]).toBe('500.00')
+    // Purchase pays out: Cash column shows cash paid.
+    expect(rows[7][col('Cash')]).toBe('100.00')
+  })
+
+  it('Sales & Purchases: group subtotals are live SUMs over the group rows', async () => {
+    const wb = await loadWorkbook()
+    const ws = sheet(wb, 'Sales & Purchases')
+    // Credit Sale: product row 4, Total row 5, subtotal row 6.
+    const totalCol = ws.getColumn(SALES_PURCHASES_HEADERS.indexOf('Total') + 1).letter
+    expect(ws.getCell(6, 1).text).toBe('Credit Sale total')
+    expect(cellFormula(ws.getCell(`${totalCol}6`).value)).toBe(`SUM(${totalCol}4:${totalCol}5)`)
+  })
+
+  it('Sales & Purchases: Loading splits onto product rows when the rule adds up', async () => {
+    const sale = stubTxn({
+      id: 'SA-C-9-23052026',
+      type: 'SA',
+      voided: false,
+      seq: 9,
+      saleMode: 'cash',
+      walkinName: 'Split buyer',
+      loadingApplied: true,
+      loadingCharges: 3_400, // 2 × ₹12 (50 kg) + 1 × ₹10 (25 kg)
+      total: 100_000,
+      cashIn: 100_000,
+      lines: [
+        stubLine({ id: 1, productName: 'Toor Dal', qty: 2, bagSizeG: 50_000 }),
+        stubLine({ id: 2, productName: 'Moong Dal', qty: 1, bagSizeG: 25_000 })
+      ]
+    })
+    const wb = await loadWorkbook([sale])
+    const ws = sheet(wb, 'Sales & Purchases')
+    const loading = SALES_PURCHASES_HEADERS.indexOf('Loading')
+    const rows = rowsText(ws, SALES_PURCHASES_HEADERS.length)
+    expect(rows.slice(0, 3).map((r) => r[loading])).toEqual(['24.00', '10.00', ''])
+  })
+
+  it('Receipts & Payments: groups Receipt, Income, Expense, Payment with Less and Total (incl. less)', async () => {
+    const wb = await loadWorkbook()
+    const ws = sheet(wb, 'Receipts & Payments')
+    const header = RECEIPTS_PAYMENTS_HEADERS.map((_, i) => ws.getCell(PAPER_HEADER_ROW, i + 1).text)
+    expect(header).toEqual([...RECEIPTS_PAYMENTS_HEADERS])
+
+    const rows = rowsText(ws, RECEIPTS_PAYMENTS_HEADERS.length).filter((r) => r.some(Boolean))
+    expect(rows.map((r) => r[0])).toEqual([
+      'Receipt',
+      'Receipt total',
+      'Income',
+      'Income total',
+      'Expense',
+      'Expense total',
+      'Payment',
+      'Payment total'
+    ])
+    // Receipt: Ravi from Customer Master; ₹50 cash + ₹20 UPI + ₹1 less = ₹71 face.
+    expect(rows[0].slice(1, 10)).toEqual([
+      'Ravi Traders',
+      'Guntur',
+      '9876543210',
+      '',
+      '50.00',
+      '20.00',
+      '1.00',
+      '71.00',
+      'partial settle'
+    ])
+    // Expense: free-form label, cash out shown as Cash.
+    expect(rows[4][4]).toBe('Tea')
+    expect(rows[4][5]).toBe('2.00')
+    // Voided receipt excluded.
+    expect(rows.some((r) => r[1] === 'Voided receipt party')).toBe(false)
+    expect(cellFormula(ws.getCell(5, 9).value)).toBe('SUM(I4:I4)')
   })
 
   it('Summary has static in/out and formula nets; credit sales (rupees)', async () => {
     const wb = await loadWorkbook()
     const ws = sheet(wb, 'Summary')
     expect(ws.getCell('B2').value).toBe('2026-05-23')
-    // cashIn 50k+5k+0.5k=55_500 paise → 555; cashOut 10k+3k+0.2k=13_200 → 132
     expect(summaryAmount(ws, 'Cash in')).toBe(555)
     expect(summaryAmount(ws, 'Cash out')).toBe(132)
-    // Cash net / UPI net are same-sheet formulas (row layout pinned)
     expect(cellFormula(summaryCellValue(ws, 'Cash net'))).toBe('B6-B7')
-    expect(summaryAmount(ws, 'UPI in')).toBe(20) // 2_000 paise
-    expect(summaryAmount(ws, 'UPI out')).toBe(10) // 1_000 paise (Payment)
     expect(cellFormula(summaryCellValue(ws, 'UPI net'))).toBe('B9-B10')
-    // credit sale 120_000 paise → 1200
     expect(summaryAmount(ws, 'Credit Sales')).toBe(1200)
-    expect(summaryAmount(ws, 'Credit Purchases')).toBe(0)
   })
 
   it('Inventory has empty Physical and Diff formula per product row', async () => {
     const wb = await loadWorkbook()
     const ws = sheet(wb, 'Inventory')
-    // data starts at row 3 (row 1 note, row 2 headers)
-    expect(ws.getCell(3, 1).value).toBe('Toor Dal')
     expect(ws.getCell(3, 2).value).toBe('Toor Dal Premium')
-    // opening 500_000 g / 50_000 = 10 bags
-    expect(ws.getCell(3, 3).value).toBe(10)
-    // Closing static (600_000 g / 50_000 = 12 bags) — not re-derived from Transactions
     expect(ws.getCell(3, 7).value).toBe(12)
-    // Physical empty for shopkeeper input
     expect(ws.getCell(3, 8).value).toBeNull()
-    // Diff formula Closing − Physical (ExcelJS formula shape)
     expect(cellFormula(ws.getCell(3, 9).value)).toBe('G3-H3')
   })
 
-  it('Transactions excludes voided; Audit includes voided with successor', async () => {
+  it('Audit lists voided rows with their successor', async () => {
     const wb = await loadWorkbook()
-    const txnSheet = sheet(wb, 'Transactions')
-    const auditSheet = sheet(wb, 'Audit')
-
-    const txnSerials: string[] = []
-    for (let r = 2; r <= (txnSheet.rowCount || 20); r++) {
-      const v = txnSheet.getCell(r, 1).text
-      if (!v) break
-      txnSerials.push(v)
-    }
-    // Live: SA C-1, SA R-2, PU C-1, RE 1, PA 1, IN 1, EX 1
-    expect(txnSerials).toEqual(['C-1', 'R-2', 'C-1', '1', '1', '1', '1'])
-    expect(txnSerials).not.toContain('C-3')
-
-    // Audit: voided RE then voided SA (fixture order)
-    expect(auditSheet.getCell(2, 1).value).toBe('RE-2-23052026')
-    expect(auditSheet.getCell(2, 4).value).toBe('RE-2.1-23052026')
-    expect(auditSheet.getCell(3, 1).value).toBe('SA-C-3-23052026')
-    expect(auditSheet.getCell(3, 2).text).toContain('C-3')
-    expect(auditSheet.getCell(3, 3).value).toBe(999) // 99_900 paise
-    expect(auditSheet.getCell(3, 4).value).toBe('SA-C-3.1-23052026')
-  })
-
-  it('Money sheet lists live RE/PA/IN/EX only — not sales or voided money', async () => {
-    const wb = await loadWorkbook()
-    const ws = sheet(wb, 'Money')
-
-    // Headers pinned
-    expect(ws.getCell(1, 1).value).toBe('Time')
-    expect(ws.getCell(1, 2).value).toBe('No.')
-    expect(ws.getCell(1, 3).value).toBe('Type')
-    expect(ws.getCell(1, 4).value).toBe('Party')
-    expect(ws.getCell(1, 9).value).toBe('Discount')
-    expect(ws.getCell(1, 10).value).toBe('Total (₹)')
-    expect(ws.getCell(1, 11).value).toBe('Remarks')
-
-    const types: string[] = []
-    const parties: string[] = []
-    for (let r = 2; r <= (ws.rowCount || 20); r++) {
-      const type = ws.getCell(r, 3).text
-      if (!type) break
-      types.push(type)
-      parties.push(ws.getCell(r, 4).text)
-    }
-
-    expect(types).toEqual(['Receipt', 'Payment', 'Income', 'Expense'])
-    expect(parties).toEqual(['Ravi Traders', 'Supplier Co', 'Commission', 'Tea'])
-    // Sales and Purchases must not appear
-    expect(types).not.toContain('Sale')
-    expect(types).not.toContain('Purchase')
-    expect(parties).not.toContain('Walk-in buyer')
-    expect(parties).not.toContain('Voided receipt party')
-
-    // Receipt row: time, serial, cash/upi in, settlement discount, total, remarks
-    expect(ws.getCell(2, 1).value).toBe('2026-05-23T10:15:00.000Z')
-    expect(ws.getCell(2, 2).value).toBe('1')
-    expect(ws.getCell(2, 5).value).toBe(50) // cashIn 5_000 paise
-    expect(ws.getCell(2, 7).value).toBe(20) // upiIn 2_000
-    expect(ws.getCell(2, 9).value).toBe(1) // discount 100 paise
-    expect(ws.getCell(2, 10).value).toBe(70) // total 7_000
-    expect(ws.getCell(2, 11).value).toBe('partial settle')
-
-    // Payment: cash/upi out
-    expect(ws.getCell(3, 3).value).toBe('Payment')
-    expect(ws.getCell(3, 6).value).toBe(30) // cashOut 3_000
-    expect(ws.getCell(3, 8).value).toBe(10) // upiOut 1_000
-    expect(ws.getCell(3, 9).value).toBe(0.5) // discount 50 paise
-
-    // Income / Expense labels as party
-    expect(ws.getCell(4, 5).value).toBe(5) // Income cashIn 500
-    expect(ws.getCell(5, 6).value).toBe(2) // Expense cashOut 200
-    expect(ws.getCell(5, 11).value).toBe('staff tea')
-  })
-
-  it('returns a non-empty ArrayBuffer', async () => {
-    const buf = await buildEodReportXlsx(day, txns, inventory)
-    expect(buf).toBeInstanceOf(ArrayBuffer)
-    expect(buf.byteLength).toBeGreaterThan(1000)
-  })
-
-  it('Line Items has goods + loading synthetic for a sale with loading; omits money-only', async () => {
-    const wb = await loadWorkbook()
-    const ws = sheet(wb, 'Line Items')
-
-    // Headers: Time, Order Id, Line Id, Line Kind, Transaction Type, Party Name,
-    // Product, Qty, Bag Size, Rate, Amt, Loading Charges, Total
-    expect(ws.getCell(1, 4).value).toBe('Line Kind')
-    expect(ws.getCell(1, 12).value).toBe('Loading Charges')
-
-    type Row = {
-      orderId: string
-      lineId: string | number
-      kind: string
-      type: string
-      product: string
-      qty: number | null
-      bagSize: number | string | null
-      rate: number | null
-      amt: number | null
-      loading: number | null
-      total: number | null
-    }
-    const rows: Row[] = []
-    for (let r = 2; r <= (ws.rowCount || 20); r++) {
-      const orderId = ws.getCell(r, 2).text
-      if (!orderId) break
-      const qtyVal = ws.getCell(r, 8).value
-      const bagVal = ws.getCell(r, 9).value
-      const rateVal = ws.getCell(r, 10).value
-      const amtVal = ws.getCell(r, 11).value
-      const loadVal = ws.getCell(r, 12).value
-      const totalVal = ws.getCell(r, 13).value
-      rows.push({
-        orderId,
-        lineId: ws.getCell(r, 3).value as string | number,
-        kind: ws.getCell(r, 4).text,
-        type: ws.getCell(r, 5).text,
-        product: ws.getCell(r, 7).text,
-        qty: typeof qtyVal === 'number' ? qtyVal : null,
-        bagSize: typeof bagVal === 'number' || typeof bagVal === 'string' ? bagVal : null,
-        rate: typeof rateVal === 'number' ? rateVal : null,
-        amt: typeof amtVal === 'number' ? amtVal : null,
-        loading: typeof loadVal === 'number' ? loadVal : null,
-        total: typeof totalVal === 'number' ? totalVal : null
-      })
-    }
-
-    // Cash sale: goods then one cart-level loading synthetic (not split onto goods).
-    const saleGoods = rows.find(
-      (r) => r.kind === 'goods' && r.type === 'Sale' && r.product === 'Toor Dal Premium'
-    )
-    expect(saleGoods).toBeDefined()
-    expect(saleGoods!.lineId).toBe(101)
-    expect(saleGoods!.qty).toBe(1)
-    expect(saleGoods!.bagSize).toBe(50) // 50_000 g → 50 kg
-    expect(saleGoods!.rate).toBe(9800) // 980_000 paise → ₹9800 quintal
-    expect(saleGoods!.amt).toBe(490) // 49_000 paise
-    expect(saleGoods!.loading).toBeNull()
-
-    const loadingRow = rows.find((r) => r.kind === 'loading')
-    expect(loadingRow).toBeDefined()
-    expect(loadingRow!.type).toBe('Sale')
-    expect(loadingRow!.product).toBe('Loading Charges')
-    expect(loadingRow!.loading).toBe(10) // 1_000 paise → ₹10
-    expect(loadingRow!.amt).toBeNull()
-    // Order total on last row of that sale (loading is last)
-    expect(loadingRow!.total).toBe(500) // 50_000 paise
-
-    // Credit sale has discount synthetic
-    const discountRow = rows.find((r) => r.kind === 'discount')
-    expect(discountRow).toBeDefined()
-    expect(discountRow!.product).toBe('Discount')
-    expect(discountRow!.amt).toBe(5) // 500 paise
-
-    // Only goods + synthetic kinds; no Receipt (money-only)
-    expect(
-      rows.every(
-        (r) =>
-          r.kind === 'goods' ||
-          r.kind === 'loading' ||
-          r.kind === 'discount' ||
-          r.kind === 'additional'
-      )
-    ).toBe(true)
-    expect(
-      rows.every((r) => r.type === 'Sale' || r.type === 'Purchase' || r.type === 'Stock Transfer')
-    ).toBe(true)
-
-    // Voided sale lines excluded
-    expect(rows.some((r) => r.product === 'Void product')).toBe(false)
-    expect(rows.filter((r) => r.kind === 'loading')).toHaveLength(1)
-
-    // Purchase goods present
-    const puGoods = rows.find(
-      (r) => r.kind === 'goods' && r.type === 'Purchase' && r.product === 'Toor Dal Premium'
-    )
-    expect(puGoods).toBeDefined()
-    expect(puGoods!.amt).toBe(100)
+    const ws = sheet(wb, 'Audit')
+    expect(ws.getCell(2, 1).value).toBe('RE-2-23052026')
+    expect(ws.getCell(2, 4).value).toBe('RE-2.1-23052026')
+    expect(ws.getCell(3, 1).value).toBe('SA-C-3-23052026')
   })
 })

@@ -51,3 +51,14 @@ export function formatSlipDate(isoDate: string): string {
   if (!m) return isoDate || '—'
   return `${m[3]}/${m[2]}/${m[1]}`
 }
+
+/** Business Day YYYY-MM-DD → "Mon, 7 Dec 2026" for headings; passes anything else through. */
+export function formatDayLong(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate)
+  if (!m) return isoDate || '—'
+  // Local calendar date (no UTC shift): the Business Day is a wall-calendar day.
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  const weekday = d.toLocaleDateString('en-IN', { weekday: 'short' })
+  const month = d.toLocaleDateString('en-IN', { month: 'short' })
+  return `${weekday}, ${d.getDate()} ${month} ${d.getFullYear()}`
+}
