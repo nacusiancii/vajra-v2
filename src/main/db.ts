@@ -10,7 +10,7 @@ let db: Database.Database | null = null
  * changes. During development (issue #75), older versions are wiped rather than
  * migrated — see openAtCurrentVersion.
  */
-const SCHEMA_VERSION = 6
+const SCHEMA_VERSION = 7
 
 /**
  * Stepwise migrations: MIGRATIONS[n] upgrades a database from version n to n+1.
@@ -182,7 +182,10 @@ const SCHEMA = `
     qty           REAL    NOT NULL,
     -- Grams.
     stock_delta   INTEGER NOT NULL,
-    line_total    INTEGER NOT NULL DEFAULT 0
+    line_total    INTEGER NOT NULL DEFAULT 0,
+    -- Paise. Sale lines: the Loading Charge promised for this line; the txn's
+    -- loading_charges is their sum. 0 on every other line.
+    loading_charge INTEGER NOT NULL DEFAULT 0
   );
 
   CREATE INDEX IF NOT EXISTS idx_txn_day      ON txn(business_day_id);

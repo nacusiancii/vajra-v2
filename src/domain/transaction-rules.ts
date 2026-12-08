@@ -231,12 +231,18 @@ const SaleLineWriteSchema = z.object({
   qty: z.number()
 })
 
+/** Sale lines also carry the line's promised Loading Charge. */
+const SaleGoodsLineWriteSchema = SaleLineWriteSchema.extend({
+  loadingCharge: integerPaiseNonNeg.default(0)
+})
+
 /**
  * Authoritative write shape for Sales.
  *
- * Loading Charge (`loadingCharges`) is the amount **promised** to the customer and
- * printed on the invoice. The write boundary validates shape only (integer paise ≥ 0)
- * and does **not** recompute it from settings breakpoints. Settings are a suggestion
+ * Loading Charge is the amount **promised** to the customer and printed on the
+ * invoice. Each line carries its own share (`loadingCharge`); the Sale's total is
+ * their sum. The write boundary validates shape only (integer paise ≥ 0) and does
+ * **not** recompute it from settings breakpoints. Settings are a suggestion
  * engine for new carts and Edit successors (new promises with a reprinted invoice).
  * `loadingApplied` records the cashier's opt-in even when the promised amount is ₹0.
  */
@@ -253,9 +259,8 @@ export const SaleWriteSchema = z.object({
   mode: z.enum(['cash', 'credit']),
   customerId: z.number().int().nullable(),
   walkin: WalkinWriteSchema.nullable(),
-  lines: z.array(SaleLineWriteSchema),
+  lines: z.array(SaleGoodsLineWriteSchema),
   additionalCharges: integerPaiseNonNeg,
-  loadingCharges: integerPaiseNonNeg,
   loadingApplied: z.boolean(),
   /** Sale Discount in paise — simple total reduction; not Settlement Discount. */
   discountAmount: integerPaiseNonNeg,

@@ -64,6 +64,7 @@ interface LineRow {
   qty: number
   stock_delta: number
   line_total: number
+  loading_charge: number
 }
 
 interface ProductMeta {
@@ -82,6 +83,8 @@ interface ResolvedLine {
   qty: number
   stockDelta: number
   lineTotal: number
+  /** Promised Loading Charge on this line (Sales only; else 0). */
+  loadingCharge: number
 }
 
 interface DrawerColumns {
@@ -144,14 +147,17 @@ export class TransactionRepo {
     if (reason) throw new Error(reason)
 
     // Loading Charge on a finished Sale is the amount promised to the customer and
-    // printed on the invoice. It is NEVER recomputed from settings here — settings
-    // breakpoints only suggest amounts for new carts and Edit successors. This write
-    // validates shape only (integer paise ≥ 0 via SaleWriteSchema).
-    const loadingCharges = parsed.loadingCharges
+    // printed on the invoice: the sum of each line's promised share. It is NEVER
+    // recomputed from settings here — settings breakpoints only suggest amounts for
+    // new carts and Edit successors. This write validates shape only (SaleWriteSchema).
     const loadingApplied = parsed.loadingApplied
     const discountAmount = parsed.discountAmount
 
-    const resolved = parsed.lines.map((l) => this.resolveGoodsLine(l, products, -1))
+    const resolved = parsed.lines.map((l) => ({
+      ...this.resolveGoodsLine(l, products, -1),
+      loadingCharge: l.loadingCharge
+    }))
+    const loadingCharges = resolved.reduce((sum, l) => sum + l.loadingCharge, 0)
     const lineTotals = resolved.map((r) => r.lineTotal)
     const preDiscount = grandTotal(lineTotals, loadingCharges, parsed.additionalCharges, 0)
     if (discountAmount > preDiscount) {
@@ -448,8 +454,8 @@ export class TransactionRepo {
       const insertLine = this.db.prepare(
         `INSERT INTO txn_line (
            txn_id, side, product_id, is_loose, bag_size_g, quintal_rate, per_kg_rate,
-           qty, stock_delta, line_total
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           qty, stock_delta, line_total, loading_charge
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       for (const l of lines) {
         insertLine.run(
@@ -462,7 +468,8 @@ export class TransactionRepo {
           l.perKgRate,
           l.qty,
           l.stockDelta,
-          l.lineTotal
+          l.lineTotal,
+          l.loadingCharge
         )
       }
       // Finished ledger write — invalidate any prior EOD export watermark.
@@ -506,7 +513,8 @@ export class TransactionRepo {
       perKgRate: isLoose ? line.perKgRate : null,
       qty: line.qty,
       stockDelta,
-      lineTotal: total
+      lineTotal: total,
+      loadingCharge: 0
     }
   }
 
@@ -533,7 +541,8 @@ export class TransactionRepo {
       perKgRate: null,
       qty: leg.qty,
       stockDelta,
-      lineTotal: 0
+      lineTotal: 0,
+      loadingCharge: 0
     }
   }
 
@@ -627,7 +636,8 @@ export class TransactionRepo {
       perKgRate: l.per_kg_rate,
       qty: l.qty,
       stockDelta: l.stock_delta,
-      lineTotal: l.line_total
+      lineTotal: l.line_total,
+      loadingCharge: l.loading_charge
     }))
     return {
       id: row.id,

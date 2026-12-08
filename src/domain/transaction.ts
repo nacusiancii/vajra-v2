@@ -52,6 +52,11 @@ export interface TxnLine {
   stockDelta: number
   /** Line total in paise. */
   lineTotal: number
+  /**
+   * Loading Charge for this line in paise, as promised at Sale time. The Sale's
+   * `loadingCharges` is the sum of its lines. Always 0 off Sales.
+   */
+  loadingCharge: number
 }
 
 export interface Txn {
@@ -162,6 +167,8 @@ export interface SaleLineInput {
   /** Paise per kg (Loose only). */
   perKgRate: number | null
   qty: number
+  /** Sale only: this line's promised Loading Charge in paise (default 0). */
+  loadingCharge?: number
 }
 
 export interface WalkinInput {
@@ -192,11 +199,6 @@ export interface CreateSaleInput {
   walkin: WalkinInput | null
   lines: SaleLineInput[]
   additionalCharges: number
-  /**
-   * Promised Loading Charge in paise (integer ≥ 0). Stored as-is on the finished
-   * Sale — never recomputed from settings at write time.
-   */
-  loadingCharges: number
   /**
    * Cashier opted into Loading Charge. True even when loadingCharges is 0 (free band).
    * Persisted so Edit rehydrates the toggle from the flag, not from the amount.
