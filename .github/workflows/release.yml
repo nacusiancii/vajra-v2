@@ -26,6 +26,7 @@ permissions:
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     defaults:
       run:
@@ -66,13 +67,14 @@ jobs:
           restore-keys: |
             electron-${{ runner.os }}-
 
+      # Before install, so pnpm doesn't see a changed package.json and re-install at build.
+      - name: Stamp version
+        run: pnpm pkg set version=${{ steps.meta.outputs.version }}
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
         env:
           electron_config_cache: ${{ github.workspace }}/.cache/electron
-
-      - name: Stamp version
-        run: pnpm pkg set version=${{ steps.meta.outputs.version }}
 
       - name: Build Windows installer
         run: pnpm build:win --publish never
