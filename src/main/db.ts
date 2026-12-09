@@ -2,22 +2,9 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
+import { MIGRATIONS, OLDEST_RELEASED_SCHEMA, SCHEMA_VERSION } from './schema-migrations'
 
 let db: Database.Database | null = null
-
-/**
- * Schema version, stored in SQLite's \`PRAGMA user_version\`. Bump when the schema
- * changes. During development (issue #75), older versions are wiped rather than
- * migrated — see openAtCurrentVersion.
- */
-const SCHEMA_VERSION = 7
-
-/**
- * Stepwise migrations: MIGRATIONS[n] upgrades a database from version n to n+1.
- * Empty during the development-phase wipe policy (SCHEMA_VERSION bump → wipe).
- * Reintroduce real migrations before shipping a production data-retention promise.
- */
-const MIGRATIONS: Record<number, (database: Database.Database) => void> = {}
 
 function getDbPath(): string {
   const dir = process.env.VAJRA_USER_DATA || app.getPath('userData')
@@ -237,37 +224,36 @@ function open(dbPath: string): Database.Database {
 }
 
 /**
- * Open the database at SCHEMA_VERSION.
+ * Open the database at SCHEMA_VERSION (ADR-0013).
  *
  * - Fresh (no tables): create the current schema, stamp the version.
- * - Pre-version (tables but user_version 0) OR any older version
- *   (user_version < SCHEMA_VERSION): wipe and recreate fresh.
- *   **Development-phase policy (issue #75)** — intentionally overrides the earlier
- *   promise never to wipe versioned data. Not a production migration strategy.
+ * - Pre-release (tables but user_version 0, or older than OLDEST_RELEASED_SCHEMA):
+ *   wipe and recreate. Only alpha builds ever wrote these.
+ * - Released (OLDEST_RELEASED_SCHEMA up to SCHEMA_VERSION): migrate step by step.
+ *   Never wiped; a missing step fails loudly and leaves the file untouched.
  * - Newer version (file from a newer app): fail loudly. Never wipe newer data.
  */
 function openAtCurrentVersion(dbPath: string): Database.Database {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true })
 
   let database = open(dbPath)
-  const version = userVersion(database)
+  const found = userVersion(database)
 
-  // Wipe pre-versioned DBs and any older schema during development (#75).
-  if ((version === 0 && hasTables(database)) || (version > 0 && version < SCHEMA_VERSION)) {
+  if ((found === 0 && hasTables(database)) || (found > 0 && found < OLDEST_RELEASED_SCHEMA)) {
     database.close()
     wipeDbFiles(dbPath)
     database = open(dbPath)
   }
 
-  const afterWipe = userVersion(database)
-  if (afterWipe > SCHEMA_VERSION) {
+  const version = userVersion(database)
+  if (version > SCHEMA_VERSION) {
     database.close()
     throw new Error(
-      `Database is schema v${afterWipe}, newer than this app's v${SCHEMA_VERSION} — update the app`
+      `Database is schema v${version}, newer than this app's v${SCHEMA_VERSION} — update the app`
     )
   }
 
-  if (afterWipe === 0) {
+  if (version === 0) {
     database.transaction(() => {
       database.exec(SCHEMA)
       database.pragma(`user_version = ${SCHEMA_VERSION}`)
@@ -275,12 +261,11 @@ function openAtCurrentVersion(dbPath: string): Database.Database {
     return database
   }
 
-  // Retained for post-development migration path; unused while wipe policy is active.
-  for (let v = afterWipe; v < SCHEMA_VERSION; v++) {
+  for (let v = version; v < SCHEMA_VERSION; v++) {
     const step = MIGRATIONS[v]
     if (!step) {
       database.close()
-      throw new Error(`No migration from schema v${v} to v${v + 1}`)
+      throw new Error(`No migration from schema v${v} to v${v + 1} — the shop's data was kept`)
     }
     database.transaction(() => {
       step(database)
