@@ -308,7 +308,6 @@ describe('SaleWriteSchema (goods write boundary — integer paise)', () => {
     walkin: { name: 'A', place: 'B', phone: null },
     lines: [validLine],
     additionalCharges: 0,
-    loadingCharges: 0,
     loadingApplied: true,
     discountAmount: 0,
     cashCollected: 48_000,
@@ -341,10 +340,10 @@ describe('SaleWriteSchema (goods write boundary — integer paise)', () => {
     expect(result.data.walkin).toEqual({ name: 'Ravi', place: 'Guntur', phone: '987' })
   })
 
-  it('rejects float paise loading charge', () => {
+  it('rejects float paise loading charge on a line', () => {
     const result = SaleWriteSchema.safeParse({
       ...validSale,
-      loadingCharges: 12.5
+      lines: [{ ...validLine, loadingCharge: 12.5 }]
     })
     expect(result.success).toBe(false)
   })

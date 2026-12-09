@@ -99,15 +99,9 @@ export function useExportEodReport(): UseMutationReturnType<
       now = new Date()
     }: ExportEodReportInput): Promise<EodExportResult> => {
       try {
-        // Place/phone come from the Customer Master; per-line Loading from Settings.
-        const [customers, settings] = await Promise.all([
-          window.api.listCustomers(),
-          window.api.getSettings()
-        ])
-        const buffer = await buildEodReportXlsx(day, txns, inventory, {
-          customers,
-          loadingRules: settings.loadingCharge
-        })
+        // Place/phone come from the Customer Master.
+        const customers = await window.api.listCustomers()
+        const buffer = await buildEodReportXlsx(day, txns, inventory, { customers })
         const filename = eodReportFilename(now)
         const result = await window.api.exportEodReport({ data: buffer, filename })
         if (result.ok) {

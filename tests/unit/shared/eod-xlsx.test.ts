@@ -11,7 +11,6 @@ import {
 } from '@shared/eod-xlsx'
 import type { BusinessDay, InventoryRow, Txn, TxnLine } from '@domain/transaction'
 import type { Customer } from '@domain/types'
-import { DEFAULT_LOADING_CHARGE } from '@domain/settings'
 
 function stubLine(partial: Partial<TxnLine> & Pick<TxnLine, 'id' | 'productName'>): TxnLine {
   return {
@@ -24,6 +23,7 @@ function stubLine(partial: Partial<TxnLine> & Pick<TxnLine, 'id' | 'productName'
     qty: 1,
     stockDelta: -50_000,
     lineTotal: 50_000,
+    loadingCharge: 0,
     ...partial
   }
 }
@@ -94,7 +94,8 @@ const txns: Txn[] = [
         bagSizeG: 50_000,
         quintalRate: 980_000,
         lineTotal: 49_000,
-        stockDelta: -50_000
+        stockDelta: -50_000,
+        loadingCharge: 1_000
       })
     ]
   }),
@@ -247,10 +248,7 @@ const ravi: Customer = {
 }
 
 async function loadWorkbook(list: Txn[] = txns): Promise<ExcelJS.Workbook> {
-  const buf = await buildEodReportXlsx(day, list, inventory, {
-    customers: [ravi],
-    loadingRules: DEFAULT_LOADING_CHARGE
-  })
+  const buf = await buildEodReportXlsx(day, list, inventory, { customers: [ravi] })
   const wb = new ExcelJS.Workbook()
   // ExcelJS typings declare a Buffer that extends ArrayBuffer — cast is safe.
   await wb.xlsx.load(buf as unknown as ExcelJS.Buffer)
@@ -351,9 +349,9 @@ describe('buildEodReportXlsx', () => {
     expect(rows[1][col('Amount')]).toBe('')
     expect(rows[1][col('Discount')]).toBe('5.00')
     expect(rows[1][col('Total')]).toBe('1200.00')
-    // Cash sale: ₹10 stored loading ≠ rule (₹12 for a 50 kg bag) → whole amount on Total row.
-    expect(rows[3][col('Loading')]).toBe('')
-    expect(rows[4][col('Loading')]).toBe('10.00')
+    // Cash sale: Loading sits on the product row it was saved on, not on the Total row.
+    expect(rows[3][col('Loading')]).toBe('10.00')
+    expect(rows[4][col('Loading')]).toBe('')
     expect(rows[4][col('Cash')]).toBe('500.00')
     // Purchase pays out: Cash column shows cash paid.
     expect(rows[7][col('Cash')]).toBe('100.00')
@@ -368,7 +366,7 @@ describe('buildEodReportXlsx', () => {
     expect(cellFormula(ws.getCell(`${totalCol}6`).value)).toBe(`SUM(${totalCol}4:${totalCol}5)`)
   })
 
-  it('Sales & Purchases: Loading splits onto product rows when the rule adds up', async () => {
+  it('Sales & Purchases: each product row shows the Loading saved on that line', async () => {
     const sale = stubTxn({
       id: 'SA-C-9-23052026',
       type: 'SA',
@@ -377,12 +375,24 @@ describe('buildEodReportXlsx', () => {
       saleMode: 'cash',
       walkinName: 'Split buyer',
       loadingApplied: true,
-      loadingCharges: 3_400, // 2 × ₹12 (50 kg) + 1 × ₹10 (25 kg)
+      loadingCharges: 3_400,
       total: 100_000,
       cashIn: 100_000,
       lines: [
-        stubLine({ id: 1, productName: 'Toor Dal', qty: 2, bagSizeG: 50_000 }),
-        stubLine({ id: 2, productName: 'Moong Dal', qty: 1, bagSizeG: 25_000 })
+        stubLine({
+          id: 1,
+          productName: 'Toor Dal',
+          qty: 2,
+          bagSizeG: 50_000,
+          loadingCharge: 2_400
+        }),
+        stubLine({
+          id: 2,
+          productName: 'Moong Dal',
+          qty: 1,
+          bagSizeG: 25_000,
+          loadingCharge: 1_000
+        })
       ]
     })
     const wb = await loadWorkbook([sale])

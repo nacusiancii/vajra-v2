@@ -232,10 +232,14 @@ const loadingBuckets = computed(() =>
   loadingChargeBuckets(loadingLineInputs.value, loadingRules.value)
 )
 
-const loadingCharge = computed(() => {
-  if (!applyLoading.value) return 0
-  return computeLoadingCharge(loadingLineInputs.value, loadingRules.value)
-})
+/** Each line's Loading Charge (index-aligned with `lines`); saved per line on finish. */
+const lineLoadingCharges = computed(() =>
+  loadingLineInputs.value.map((l) =>
+    applyLoading.value ? computeLoadingCharge([l], loadingRules.value) : 0
+  )
+)
+
+const loadingCharge = computed(() => lineLoadingCharges.value.reduce((a, b) => a + b, 0))
 
 const goodsTotal = computed(() => lineTotals.value.reduce((a, b) => a + b, 0))
 
@@ -319,17 +323,18 @@ function buildInput(m: SaleMode): CreateSaleInput {
           })
         : null,
     lines: lines.value
-      .filter((l) => l.productId != null)
-      .map((l) => ({
+      .map((l, i) => ({ l, loading: lineLoadingCharges.value[i] }))
+      .filter(({ l }) => l.productId != null)
+      .map(({ l, loading }) => ({
         productId: l.productId as number,
         isLoose: l.isLoose,
         bagSizeG: l.bagSizeG,
         quintalRate: l.quintalRate,
         perKgRate: l.perKgRate,
-        qty: l.qty ?? 0
+        qty: l.qty ?? 0,
+        loadingCharge: loading
       })),
     additionalCharges: additionalCharges.value ?? 0,
-    loadingCharges: loadingCharge.value,
     loadingApplied: applyLoading.value,
     discountAmount: discountAmount.value ?? 0,
     cashCollected: m === 'cash' ? cashDue.value : 0,

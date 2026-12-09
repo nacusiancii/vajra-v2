@@ -28,8 +28,6 @@ import {
   type TxnLine
 } from '@domain/transaction'
 import type { Customer } from '@domain/types'
-import type { LoadingChargeRules } from '@domain/settings'
-import { computeLoadingCharge } from '@domain/transaction-rules'
 import { gToKg, paiseToRupees, stockGToDefaultBags } from '@domain/units'
 
 /** Fixed sheet names, in workbook order — pinned by unit tests. */
@@ -46,8 +44,6 @@ export type EodSheetName = (typeof EOD_SHEET_NAMES)[number]
 export interface EodReportContext {
   /** Customer Master — place and phone for customer-bound rows. */
   customers?: Customer[]
-  /** Loading Charge rules — to put Loading on each product row. */
-  loadingRules?: LoadingChargeRules
 }
 
 const MONEY_FMT = '0.00'
@@ -314,21 +310,6 @@ function partyOf(t: Txn, customers: Map<number, Customer>): Party {
   }
 }
 
-/**
- * Loading per product line, or null when it cannot be split honestly.
- * Loading is stored per Sale only; the per-bag rule (computeLoadingCharge) is a
- * sum over lines, so each line's share is that rule applied to the line alone.
- * If the split does not add up to the stored amount (rules changed since the
- * Sale), the caller puts the whole amount on the order's Total row instead.
- */
-function loadingPerLine(t: Txn, rules: LoadingChargeRules | undefined): number[] | null {
-  if (!rules || t.type !== 'SA' || t.loadingCharges <= 0) return null
-  const shares = t.lines.map((l) =>
-    computeLoadingCharge([{ isLoose: l.isLoose, bagSizeG: l.bagSizeG, qty: l.qty }], rules)
-  )
-  return shares.reduce((a, b) => a + b, 0) === t.loadingCharges ? shares : null
-}
-
 function writeTitle(ws: ExcelJS.Worksheet, title: string, day: BusinessDay, cols: number): void {
   ws.getCell(1, 1).value = `${title} — Date: ${paperDate(day.startDate)}`
   ws.getCell(1, 1).font = { bold: true, size: 13 }
@@ -428,8 +409,7 @@ function buildSalesPurchasesSheet(
   wb: ExcelJS.Workbook,
   day: BusinessDay,
   txns: Txn[],
-  customers: Map<number, Customer>,
-  rules: LoadingChargeRules | undefined
+  customers: Map<number, Customer>
 ): void {
   const ws = wb.addWorksheet('Sales & Purchases')
   const cols = SALES_PURCHASES_HEADERS.length
@@ -444,7 +424,6 @@ function buildSalesPurchasesSheet(
     for (const t of orders) {
       const party = partyOf(t, customers)
       const serial = displayTxnSerial(t)
-      const loading = loadingPerLine(t, rules)
       const common = (row: ExcelJS.Row): void => {
         row.getCell(SP['Sale type']).value = group.label
         row.getCell(SP['Sl.No']).value = serial
@@ -452,19 +431,19 @@ function buildSalesPurchasesSheet(
         row.getCell(SP.Place).value = party.place
         row.getCell(SP['Ph.No']).value = party.phone
       }
-      t.lines.forEach((line, i) => {
+      for (const line of t.lines) {
         const row = ws.getRow(r++)
         common(row)
         row.getCell(SP.Product).value = line.productName
         lineQtyCells(row, line)
-        if (loading) moneyCell(row.getCell(SP.Loading), loading[i])
+        // Loading is saved per line at Sale time; Purchases never have it.
+        if (line.loadingCharge > 0) moneyCell(row.getCell(SP.Loading), line.loadingCharge)
         applyLightBorders(row, cols)
-      })
+      }
       // Order Total row: the columns that only make sense for the whole order.
       const row = ws.getRow(r++)
       common(row)
       row.getCell(SP.Product).value = 'Total'
-      if (!loading && t.loadingCharges > 0) moneyCell(row.getCell(SP.Loading), t.loadingCharges)
       if (t.type === 'SA') moneyCell(row.getCell(SP.Discount), t.discountAmount)
       moneyCell(row.getCell(SP['Additional charges']), t.additionalCharges)
       moneyCell(row.getCell(SP.Total), t.total)
@@ -561,7 +540,7 @@ export async function buildEodReportXlsx(
   wb.created = new Date()
 
   const customers = new Map((context.customers ?? []).map((c) => [c.id, c]))
-  buildSalesPurchasesSheet(wb, day, txns, customers, context.loadingRules)
+  buildSalesPurchasesSheet(wb, day, txns, customers)
   buildReceiptsPaymentsSheet(wb, day, txns, customers)
   buildInventorySheet(wb, inventory)
   buildSummarySheet(wb, day, txns)
