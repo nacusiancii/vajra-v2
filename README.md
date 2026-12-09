@@ -71,10 +71,11 @@ locally (4 in CI) — override with `PLAYWRIGHT_WORKERS=<n>` or
 - `pnpm verify` / `pnpm verify:headless` — static then smoke
 - `pnpm fix` — lint:fix → format (no verify)
 - `pnpm agent:check:autofix` — flock-serialised lint:fix + format + typecheck (for parallel fleet agents)
-- `pnpm release:alpha` — maintainer: bump alpha, PR, tag, trigger Windows build
 ```
 
-CI runs `static`, `report`, and `smoke` as parallel jobs on every push. Refer to
+CI runs `static`, `report`, and `smoke` as parallel jobs on every push. Every
+merge to `main` that changes code publishes the next minor GitHub Release with
+the Windows installer (`.github/workflows/release.yml`). Refer to
 @package.json for the complete list; use pnpm, avoid npm and npx.
 
 ## Adding shadcn-vue components

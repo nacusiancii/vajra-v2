@@ -1,5 +1,5 @@
 # Windows installer on a real win32 runner (native modules cannot be cross-built
-# from Linux). Triggered by v* tags (e.g. pnpm release:alpha) or manually.
+# from Linux). Manual, for testing a branch; releases come from release.yml.
 name: build-win
 
 on:
@@ -9,9 +9,6 @@ on:
         description: 'Branch, tag, or SHA (default: triggering ref)'
         required: false
         type: string
-  push:
-    tags:
-      - 'v*'
 
 jobs:
   build:
