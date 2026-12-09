@@ -1,0 +1,88 @@
+# A GitHub Release for every merge to main that changes code. Each release is
+# the next minor (v1.0.0, v1.1.0, v1.2.0, …), counted from the latest vX.Y.Z
+# tag; the first one is v1.0.0. The version lives in the tag — package.json is
+# only stamped inside this run so the installer and app.getVersion() match.
+#
+# Docs and workflow-only merges skip (paths-ignore). Merges that land while a
+# release is building queue behind it; a queued one may be superseded by a
+# newer merge, whose release then carries both changes.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/**'
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Next minor version
+        id: meta
+        run: |
+          last=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -z "$last" ]; then
+            next=1.0.0
+          else
+            IFS=. read -r major minor _ <<< "${last#v}"
+            next="${major}.$((minor + 1)).0"
+          fi
+          echo "Last release: ${last:-none} → v${next}"
+          echo "version=${next}" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.4.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Cache Electron zip
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          electron_config_cache: ${{ github.workspace }}/.cache/electron
+
+      - name: Stamp version
+        run: pnpm pkg set version=${{ steps.meta.outputs.version }}
+
+      - name: Build Windows installer
+        run: pnpm build:win --publish never
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.meta.outputs.version }}" \
+            --target "$GITHUB_SHA" \
+            --title "v${{ steps.meta.outputs.version }}" \
+            --generate-notes \
+            dist/*-setup.exe dist/*-setup.exe.blockmap
