@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MasterImport from '@/components/MasterImport.vue'
 import { computed, ref } from 'vue'
 import { Plus, Pencil, Trash2, AlertCircle } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -106,10 +107,13 @@ function handleDelete(id: number): void {
           {{ (products ?? []).length }} product{{ (products ?? []).length === 1 ? '' : 's' }}
         </p>
       </div>
-      <Button data-testid="add-product-btn" @click="store.openCreateDialog()">
-        <Plus class="mr-2 size-4" />
-        Add Product
-      </Button>
+      <div class="flex gap-2">
+        <MasterImport master="Product" />
+        <Button data-testid="add-product-btn" @click="store.openCreateDialog()">
+          <Plus class="mr-2 size-4" />
+          Add Product
+        </Button>
+      </div>
     </div>
 
     <!-- Delete blocked / failed feedback (must not be silent) -->

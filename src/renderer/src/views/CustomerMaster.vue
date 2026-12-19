@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MasterImport from '@/components/MasterImport.vue'
 import { computed } from 'vue'
 import { Plus, Pencil, Trash2, AlertCircle } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -100,10 +101,13 @@ function handleDelete(id: number): void {
           {{ (customers ?? []).length }} customer{{ (customers ?? []).length === 1 ? '' : 's' }}
         </p>
       </div>
-      <Button data-testid="add-customer-btn" @click="store.openCreateDialog()">
-        <Plus class="mr-2 size-4" />
-        Add Customer
-      </Button>
+      <div class="flex gap-2">
+        <MasterImport master="Customer" />
+        <Button data-testid="add-customer-btn" @click="store.openCreateDialog()">
+          <Plus class="mr-2 size-4" />
+          Add Customer
+        </Button>
+      </div>
     </div>
 
     <!-- Filters -->

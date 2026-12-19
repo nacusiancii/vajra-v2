@@ -1,3 +1,4 @@
+import type { Master, MasterRow } from './master-import'
 /**
  * Typed IPC API surface.
  *
@@ -47,6 +48,7 @@ export type SavePdfResult = { ok: true; path: string } | { ok: false; error: str
 
 export interface VajraApi {
   // ── Customers ──────────────────────────────────────────────
+  importMaster(master: Master, rows: MasterRow[], expected: number): Promise<void>
   listCustomers(): Promise<Customer[]>
   createCustomer(input: CreateCustomerInput): Promise<Customer>
   updateCustomer(id: number, input: UpdateCustomerInput): Promise<Customer>
@@ -134,6 +136,7 @@ export interface VajraApi {
  * Using a const object keeps channel strings in one place.
  */
 export const IPC = {
+  importMaster: 'master:import',
   listCustomers: 'customer:list',
   createCustomer: 'customer:create',
   updateCustomer: 'customer:update',
