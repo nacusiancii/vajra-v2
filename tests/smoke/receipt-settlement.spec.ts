@@ -37,6 +37,16 @@ test('receipt cash + UPI + discount stores and edits round-trip', async ({ page 
   // ── Edit: discount must load (not reset to 0) and re-save ──
   await openManagement(page, 'Transactions')
   await expect(page.getByTestId('transactions-page')).toBeVisible()
+  await expect(page.getByTestId('txn-row').getByRole('cell')).toHaveText([
+    'Receipt',
+    '1',
+    'Lakshmi Traders Less ₹100.00',
+    '₹700.00',
+    '₹200.00',
+    '—',
+    '—',
+    ''
+  ])
   await page.getByTestId('txn-edit').click()
   await expect(page.getByTestId('money-page')).toBeVisible()
   await expect(page.getByTestId('money-cash')).toHaveValue('700')
@@ -47,9 +57,29 @@ test('receipt cash + UPI + discount stores and edits round-trip', async ({ page 
   await page.getByTestId('money-finish').click()
   await expect(page.getByTestId('home-page')).toBeVisible()
 
-  // Re-open edit to confirm the new discount stuck (void + successor).
+  // Expense 1 shares the receipt's base serial but is outside its edit history.
+  await page.getByTestId('secondary-actions').getByRole('link', { name: 'Expense' }).click()
+  await page.getByTestId('money-label').fill('Tea')
+  await page.getByTestId('money-amount').fill('50')
+  await page.getByTestId('money-finish').click()
   await openManagement(page, 'Transactions')
-  await page.getByTestId('txn-edit').first().click()
+  await expect(page.getByTestId('txn-row').filter({ hasText: 'Tea' })).toContainText('-₹50.00')
+  const totals = page.getByTestId('drawer-summary')
+  await expect(totals).toContainText('₹650.00')
+  const party = page.getByRole('searchbox', { name: 'Filter by party' })
+  await party.fill('Tea')
+  await expect(totals).toContainText('-₹50.00')
+  await expect(totals).not.toContainText('₹200.00')
+  await party.clear()
+
+  // Re-open the live receipt from its history and confirm the discount stuck.
+  await page.getByRole('button', { name: 'Show edit history for Receipt 1.1' }).click()
+  await expect(page.getByTestId('txn-row')).toHaveCount(2)
+  await expect(page.getByText('Less ₹100.00')).toBeVisible()
+  await expect(page.getByText('Less ₹150.00')).toBeVisible()
+  await expect(totals).toContainText('₹700.00')
+  await expect(totals).toContainText('₹200.00')
+  await page.getByTestId('txn-edit').click()
   await expect(page.getByTestId('money-page')).toBeVisible()
   await expect(page.getByTestId('money-cash')).toHaveValue('700')
   await expect(page.getByTestId('money-upi')).toHaveValue('200')

@@ -69,8 +69,31 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   await expect(page.getByTestId('home-page')).toBeVisible()
   await openManagement(page, 'Transactions')
   await expect(page.getByTestId('transactions-page')).toBeVisible()
-  await expect(page.getByTestId('txn-row')).toHaveCount(2)
-  await expect(page.getByTestId('drawer-summary')).toContainText('6,000')
+  const rows = page.getByTestId('txn-row')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.filter({ hasText: 'Credit Purchase' }).getByRole('cell')).toHaveText([
+    'Credit Purchase',
+    'R-1',
+    '—',
+    '—',
+    '—',
+    '—',
+    '₹30,000.00',
+    ''
+  ])
+  const totals = page.getByTestId('drawer-summary')
+  await page.getByRole('combobox', { name: 'Filter by type' }).click()
+  await page.getByRole('option', { name: 'Credit Purchase' }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(totals).toContainText('₹30,000.00')
+  await expect(totals).not.toContainText('₹6,000.00')
+  await page.getByRole('searchbox', { name: 'Filter by party' }).fill('counter')
+  await expect(page.getByText('No entries match these filters.')).toBeVisible()
+  await expect(totals.getByText('₹0.00', { exact: true })).toHaveCount(4)
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(totals).toContainText('₹6,000.00')
+  await expect(totals).toContainText('₹30,000.00')
   await goHome(page)
 
   // Inventory projection: 10 − 2 = 8.
