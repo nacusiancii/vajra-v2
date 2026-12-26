@@ -50,7 +50,10 @@ export function useCreateSale(): UseMutationReturnType<Txn, Error, CreateSaleInp
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: CreateSaleInput) => window.api.createSale(input),
-    onSuccess: () => invalidateAll(qc)
+    onSuccess: (_data, variables) => {
+      invalidateAll(qc)
+      if (variables.draftId != null) invalidateDrafts(qc)
+    }
   })
 }
 
@@ -77,7 +80,10 @@ export function useCreatePurchase(): UseMutationReturnType<
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: CreatePurchaseInput) => window.api.createPurchase(input),
-    onSuccess: () => invalidateAll(qc)
+    onSuccess: (_data, variables) => {
+      invalidateAll(qc)
+      if (variables.draftId != null) invalidateDrafts(qc)
+    }
   })
 }
 

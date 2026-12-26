@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import NumericField from '@/components/NumericField.vue'
 import JournalNameField, { type JournalNameValue } from '@/components/journal/JournalNameField.vue'
 import { fetchJournal, useCreateJournal, useEditJournal } from '@/queries/journals'
+import { useSubmitLock } from '@/lib/submit-lock'
 import { userFacingError } from '@/lib/utils'
 import { CreateJournalSchema } from '@domain/journal'
 
@@ -33,13 +34,13 @@ const creditAmount = ref<number | null>(null)
 const remarks = ref('')
 const error = ref<string | null>(null)
 const refused = ref(false)
+const editLoading = ref(false)
+const submitLock = useSubmitLock()
 
-const pending = computed(
-  () => createJournal.isPending.value || editJournal.isPending.value || refused.value
-)
+const pending = computed(() => submitLock.locked.value || editLoading.value || refused.value)
 
 function finish(): void {
-  if (refused.value) return
+  if (pending.value) return
   error.value = null
 
   const parsed = CreateJournalSchema.safeParse({
@@ -53,16 +54,22 @@ function finish(): void {
       amount: creditAmount.value,
       customerId: creditParty.value.customerId
     },
-    remarks: remarks.value
+    remarks: remarks.value,
+    clientRequestId: submitLock.clientRequestId.value
   })
   if (!parsed.success) {
     error.value = parsed.error.issues[0]?.message ?? 'Invalid entry'
     return
   }
 
+  if (!submitLock.begin()) return
   const input = parsed.data
-  const onSuccess = (): void => void router.push('/')
+  const onSuccess = (): void => {
+    submitLock.markCommitted()
+    void router.push('/')
+  }
   const onError = (err: Error): void => {
+    submitLock.release()
     error.value = userFacingError(err, 'Could not record Journal')
   }
   if (editId.value != null) {
@@ -75,26 +82,32 @@ function finish(): void {
 watch(
   editId,
   async (id) => {
-    if (id == null) return
+    submitLock.reset()
     refused.value = false
     error.value = null
-    const journal = await fetchJournal(id)
-    if (!journal || journal.voided) {
-      refused.value = true
-      error.value = 'This Journal cannot be edited.'
-      return
+    if (id == null) return
+    editLoading.value = true
+    try {
+      const journal = await fetchJournal(id)
+      if (!journal || journal.voided) {
+        refused.value = true
+        error.value = 'This Journal cannot be edited.'
+        return
+      }
+      debitParty.value = {
+        name: journal.debit?.name ?? '',
+        customerId: journal.debit?.customerId ?? null
+      }
+      debitAmount.value = journal.debit?.amount ?? null
+      creditParty.value = {
+        name: journal.credit?.name ?? '',
+        customerId: journal.credit?.customerId ?? null
+      }
+      creditAmount.value = journal.credit?.amount ?? null
+      remarks.value = journal.remarks ?? ''
+    } finally {
+      editLoading.value = false
     }
-    debitParty.value = {
-      name: journal.debit?.name ?? '',
-      customerId: journal.debit?.customerId ?? null
-    }
-    debitAmount.value = journal.debit?.amount ?? null
-    creditParty.value = {
-      name: journal.credit?.name ?? '',
-      customerId: journal.credit?.customerId ?? null
-    }
-    creditAmount.value = journal.credit?.amount ?? null
-    remarks.value = journal.remarks ?? ''
   },
   { immediate: true }
 )
@@ -178,7 +191,13 @@ watch(
     <div class="flex items-center justify-between border-t pt-4">
       <p v-if="error" class="text-sm text-destructive" data-testid="journal-error">{{ error }}</p>
       <span v-else></span>
-      <Button size="lg" data-testid="journal-finish" :disabled="pending" @click="finish">
+      <Button
+        type="button"
+        size="lg"
+        data-testid="journal-finish"
+        :disabled="pending"
+        @click="finish"
+      >
         Record Journal
       </Button>
     </div>

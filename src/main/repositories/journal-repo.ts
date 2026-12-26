@@ -8,6 +8,7 @@ import {
   type JournalLeg
 } from '../../domain/journal'
 import type { SerialScheme } from '../../domain/transaction'
+import { normalizeClientRequestId } from '../../domain/utils'
 
 interface JournalRow {
   id: number
@@ -66,10 +67,22 @@ export class JournalRepo {
 
   create(input: CreateJournalInput, inherit?: { seq: number; rev: number }): Journal {
     const parsed = parseCreateJournalInput(input)
+    const dayId = this.currentDayId()
+    const clientRequestId = parsed.clientRequestId ?? null
+    if (!inherit && clientRequestId != null) {
+      const existingId = this.findByClientRequestId(dayId, clientRequestId)
+      if (existingId != null) {
+        const existing = this.get(existingId)
+        if (existing) return existing
+      }
+    }
     const debit = this.resolveLeg(parsed.debit)
     const credit = this.resolveLeg(parsed.credit)
-    const dayId = this.currentDayId()
     const insert = this.db.transaction(() => {
+      if (clientRequestId != null) {
+        const existingId = this.findByClientRequestId(dayId, clientRequestId)
+        if (existingId != null) return existingId
+      }
       const seq = inherit?.seq ?? this.nextSeq(dayId)
       const rev = inherit?.rev ?? 0
       const result = this.db
@@ -78,8 +91,8 @@ export class JournalRepo {
              business_day_id, seq, rev,
              debit_name, debit_amount, debit_customer_id,
              credit_name, credit_amount, credit_customer_id,
-             remarks
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             remarks, client_request_id
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           dayId,
@@ -91,7 +104,8 @@ export class JournalRepo {
           credit?.name ?? null,
           credit?.amount ?? null,
           credit?.customerId ?? null,
-          parsed.remarks
+          parsed.remarks,
+          clientRequestId
         )
       // Journals are included on the End of Day Report — invalidate any prior export watermark.
       this.db
@@ -105,10 +119,18 @@ export class JournalRepo {
   }
 
   edit(id: number, input: CreateJournalInput): Journal {
-    const original = this.get(id)
-    if (!original) throw new Error('Journal not found')
-    if (original.voided) throw new Error('Already-voided Journals cannot be edited (ADR-0007)')
+    const clientRequestId = normalizeClientRequestId(input.clientRequestId)
     const tx = this.db.transaction(() => {
+      if (clientRequestId != null) {
+        const existingId = this.findByClientRequestId(this.currentDayId(), clientRequestId)
+        if (existingId != null) {
+          const existing = this.get(existingId)
+          if (existing) return existing
+        }
+      }
+      const original = this.get(id)
+      if (!original) throw new Error('Journal not found')
+      if (original.voided) throw new Error('Already-voided Journals cannot be edited (ADR-0007)')
       const successor = this.create(input, { seq: original.seq, rev: original.rev + 1 })
       this.db
         .prepare(`UPDATE journal SET voided = 1, successor_id = ? WHERE id = ?`)
@@ -131,6 +153,13 @@ export class JournalRepo {
         .run(dayId)
     })
     tx()
+  }
+
+  private findByClientRequestId(dayId: number, clientRequestId: string): number | null {
+    const row = this.db
+      .prepare(`SELECT id FROM journal WHERE business_day_id = ? AND client_request_id = ?`)
+      .get(dayId, clientRequestId) as { id: number } | undefined
+    return row?.id ?? null
   }
 
   private nextSeq(dayId: number): number {

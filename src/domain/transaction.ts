@@ -224,6 +224,10 @@ export interface CreateSaleInput {
    */
   reservedSeq: number | null
   remarks: string | null
+  /** Optional per-submission idempotency key; duplicate writes in the same day return the original row. */
+  clientRequestId?: string | null
+  /** Optional parked Draft id to delete atomically inside the same SQLite transaction. */
+  draftId?: number | null
 }
 
 export interface CreatePurchaseInput {
@@ -236,6 +240,10 @@ export interface CreatePurchaseInput {
   cashCollected: number
   upiCollected: number
   remarks: string | null
+  /** Optional per-submission idempotency key; duplicate writes in the same day return the original row. */
+  clientRequestId?: string | null
+  /** Optional parked Draft id to delete atomically inside the same SQLite transaction. */
+  draftId?: number | null
 }
 
 export interface TransferLegInput {
@@ -248,6 +256,8 @@ export interface CreateStockTransferInput {
   source: TransferLegInput[]
   target: TransferLegInput[]
   remarks: string | null
+  /** Optional per-submission idempotency key; duplicate writes in the same day return the original row. */
+  clientRequestId?: string | null
 }
 
 /**
@@ -262,6 +272,8 @@ export interface CreateMoneyTxnInput {
   /** Settlement write-off in paise. RE/PA only; always 0 for Expense/Income. */
   discountAmount: number
   remarks: string | null
+  /** Optional per-submission idempotency key; duplicate writes in the same day return the original row. */
+  clientRequestId?: string | null
 }
 
 /** Realized money moved through the drawer: cash + UPI (excludes discount write-off). */

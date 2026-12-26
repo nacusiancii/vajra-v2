@@ -49,6 +49,7 @@ import { validateSaleDraftCounterparty, type SaleDraftPayload } from '@domain/dr
 import NumericField from '@/components/NumericField.vue'
 import { formatRupees } from '@/lib/format'
 import { formatMoneyDomain } from '@/lib/numeric-field'
+import { useSubmitLock } from '@/lib/submit-lock'
 import { userFacingError } from '@/lib/utils'
 import { normalizeWalkin, type CreateSaleInput, type SaleMode, type Txn } from '@domain/transaction'
 import type { LineProductLookup } from '@domain/transaction-rules'
@@ -114,11 +115,19 @@ const upiCollected = ref<number | null>(null)
 const remarks = ref('')
 
 const error = ref<string | null>(null)
+const editLoading = ref(false)
+const editRefused = ref(false)
 const finished = ref<Txn | null>(null)
 /** Cash Sale Quotation preview after finish. */
 const slipOpen = ref(false)
 /** Credit Sale finish panel (invoice + voucher together). */
 const creditFinishOpen = ref(false)
+const submitLock = useSubmitLock({
+  blockLeave: computed(() => slipOpen.value || creditFinishOpen.value)
+})
+const actionsDisabled = computed(
+  () => submitLock.locked.value || editLoading.value || editRefused.value
+)
 /**
  * Cash Sale Invoice customer copy — on by default (business + customer = two printouts).
  * Cashier may opt out during the Sale before finish (ADR-0008 / CONTEXT Sale Invoice).
@@ -341,7 +350,9 @@ function buildInput(m: SaleMode): CreateSaleInput {
     upiCollected: m === 'cash' ? (upiCollected.value ?? 0) : 0,
     // Sequence is assigned at commit; invoice + voucher share it on the finish panel.
     reservedSeq: null,
-    remarks: remarks.value.trim() || null
+    remarks: remarks.value.trim() || null,
+    clientRequestId: submitLock.clientRequestId.value,
+    draftId: editId.value ? null : activeDraftId.value
   }
 }
 
@@ -387,7 +398,7 @@ function applyDraftPayload(payload: SaleDraftPayload): void {
 
 function saveDraft(): void {
   const m = mode.value
-  if (!m || editId.value) return
+  if (!m || editId.value || actionsDisabled.value) return
   error.value = null
   const payload = buildDraftPayload(m)
   const reason = validateSaleDraftCounterparty(payload)
@@ -395,14 +406,17 @@ function saveDraft(): void {
     error.value = reason
     return
   }
+  if (!submitLock.begin()) return
   saveSaleDraft.mutate(
     { id: activeDraftId.value, payload },
     {
       onSuccess: () => {
+        submitLock.markCommitted()
         // Parked — leave the cart so the cashier can start other counter work from Home.
         void router.push('/')
       },
       onError: (err) => {
+        submitLock.release()
         error.value = userFacingError(err, 'Could not save Draft')
       }
     }
@@ -410,58 +424,45 @@ function saveDraft(): void {
 }
 
 function clearActiveDraft(): void {
+  if (actionsDisabled.value) return
   error.value = null
   const id = activeDraftId.value
   if (id == null) return
+  if (!submitLock.begin()) return
   clearDraftMut.mutate(id, {
     onSuccess: () => {
+      submitLock.markCommitted()
       activeDraftId.value = null
       draftHydratedId.value = null
       void router.push('/')
     },
     onError: (err) => {
+      submitLock.release()
       error.value = userFacingError(err, 'Could not clear Draft')
     }
   })
 }
 
-/** After a successful Sale, drop any parked Draft and open the finish preview. */
-function finishWithDraftCleanup(txn: Txn): void {
-  const draftId = activeDraftId.value
-  const showFinish = (): void => {
-    finished.value = txn
-    if (txn.saleMode === 'credit') {
-      // Credit finish defaults from Settings (Quotation on, one copy out of the box).
-      creditPrintInvoice.value = settings.value?.creditPrintQuotation ?? true
-      creditPrintTwoCopies.value =
-        creditPrintInvoice.value && (settings.value?.creditQuotationTwoCopies ?? false)
-      creditFinishOpen.value = true
-    } else {
-      slipOpen.value = true
-    }
+/** Open the finish preview after a committed Sale (Draft already dropped atomically in SQLite). */
+function openFinishPreview(txn: Txn): void {
+  submitLock.markCommitted()
+  activeDraftId.value = null
+  draftHydratedId.value = null
+  finished.value = txn
+  if (txn.saleMode === 'credit') {
+    // Credit finish defaults from Settings (Quotation on, one copy out of the box).
+    creditPrintInvoice.value = settings.value?.creditPrintQuotation ?? true
+    creditPrintTwoCopies.value =
+      creditPrintInvoice.value && (settings.value?.creditQuotationTwoCopies ?? false)
+    creditFinishOpen.value = true
+  } else {
+    slipOpen.value = true
   }
-  if (draftId == null) {
-    showFinish()
-    return
-  }
-  clearDraftMut.mutate(draftId, {
-    onSuccess: () => {
-      activeDraftId.value = null
-      draftHydratedId.value = null
-      showFinish()
-    },
-    onError: () => {
-      // Sale already committed — still show finish; Draft may linger until Clear.
-      activeDraftId.value = null
-      draftHydratedId.value = null
-      showFinish()
-    }
-  })
 }
 
 function finish(): void {
   const m = mode.value
-  if (!m) return
+  if (!m || actionsDisabled.value) return
   error.value = null
   const input = buildInput(m)
   const reason = validateSale(input.lines, productLookup.value, {
@@ -485,10 +486,15 @@ function finish(): void {
     return
   }
 
+  if (!submitLock.begin()) return
+  const onError = (err: Error): void => {
+    submitLock.release()
+    error.value = userFacingError(err, 'Could not finish Sale')
+  }
   if (editId.value) {
-    editSale.mutate({ id: editId.value, input }, { onSuccess: finishWithDraftCleanup })
+    editSale.mutate({ id: editId.value, input }, { onSuccess: openFinishPreview, onError })
   } else {
-    createSale.mutate(input, { onSuccess: finishWithDraftCleanup })
+    createSale.mutate(input, { onSuccess: openFinishPreview, onError })
   }
 }
 
@@ -506,29 +512,42 @@ function onCreditFinishDone(): void {
 watch(
   [editId, customers],
   async () => {
-    if (!editId.value || lines.value.length > 0) return
-    const txn = await fetchTransaction(editId.value)
-    if (!txn || txn.type !== 'SA') return
-    mode.value = txn.saleMode ?? 'cash'
-    counterpartyMode.value = txn.customerId != null ? 'customer' : 'walkin'
-    customerId.value = txn.customerId
-    walkinName.value = txn.walkinName ?? ''
-    walkinPlace.value = txn.walkinPlace ?? ''
-    walkinPhone.value = txn.walkinPhone ?? ''
-    additionalCharges.value = txn.additionalCharges || null
-    discountAmount.value = txn.discountAmount || null
-    // Rehydrate opt-in from the persisted flag — not from amount (₹0 free-band stays on).
-    applyLoading.value = txn.loadingApplied
-    upiCollected.value = txn.upiIn || null
-    remarks.value = txn.remarks ?? ''
-    lines.value = txn.lines.map((l) => ({
-      productId: l.productId,
-      isLoose: l.isLoose,
-      bagSizeG: l.bagSizeG,
-      quintalRate: l.quintalRate,
-      perKgRate: l.perKgRate,
-      qty: l.qty
-    }))
+    if (!editId.value || lines.value.length > 0 || editRefused.value || editLoading.value) return
+    editLoading.value = true
+    try {
+      const txn = await fetchTransaction(editId.value)
+      if (!txn || txn.type !== 'SA') {
+        editRefused.value = true
+        error.value = 'This Sale cannot be edited.'
+        return
+      }
+      mode.value = txn.saleMode ?? 'cash'
+      counterpartyMode.value = txn.customerId != null ? 'customer' : 'walkin'
+      customerId.value = txn.customerId
+      walkinName.value = txn.walkinName ?? ''
+      walkinPlace.value = txn.walkinPlace ?? ''
+      walkinPhone.value = txn.walkinPhone ?? ''
+      additionalCharges.value = txn.additionalCharges || null
+      discountAmount.value = txn.discountAmount || null
+      // Rehydrate opt-in from the persisted flag — not from amount (₹0 free-band stays on).
+      applyLoading.value = txn.loadingApplied
+      upiCollected.value = txn.upiIn || null
+      remarks.value = txn.remarks ?? ''
+      lines.value = txn.lines.map((l) => ({
+        productId: l.productId,
+        isLoose: l.isLoose,
+        bagSizeG: l.bagSizeG,
+        quintalRate: l.quintalRate,
+        perKgRate: l.perKgRate,
+        qty: l.qty
+      }))
+      if (txn.voided) {
+        editRefused.value = true
+        error.value = 'Already-voided Sales cannot be edited.'
+      }
+    } finally {
+      editLoading.value = false
+    }
   },
   { immediate: true }
 )
@@ -544,6 +563,7 @@ watch(
       return
     }
     applyDraftPayload(draft.payload)
+    submitLock.reset()
     activeDraftId.value = draft.id
     draftHydratedId.value = draft.id
     error.value = null
@@ -596,6 +616,10 @@ watch(
           </button>
         </div>
       </div>
+
+      <p v-if="!mode && error" class="text-sm text-destructive" data-testid="sale-error">
+        {{ error }}
+      </p>
 
       <!-- The workspace: three cards that adapt to the chosen mode -->
       <template v-if="mode">
@@ -787,7 +811,7 @@ watch(
                   variant="outline"
                   type="button"
                   data-testid="sale-save-draft"
-                  :disabled="saveSaleDraft.isPending.value"
+                  :disabled="actionsDisabled"
                   @click="saveDraft"
                 >
                   <Save class="mr-2 size-4" />
@@ -798,14 +822,21 @@ watch(
                   variant="outline"
                   type="button"
                   data-testid="sale-clear-draft"
-                  :disabled="clearDraftMut.isPending.value"
+                  :disabled="actionsDisabled"
                   @click="clearActiveDraft"
                 >
                   <Trash2 class="mr-2 size-4" />
                   Clear Draft
                 </Button>
               </template>
-              <Button size="lg" :class="finishTint" data-testid="sale-finish" @click="finish">
+              <Button
+                type="button"
+                size="lg"
+                :class="finishTint"
+                data-testid="sale-finish"
+                :disabled="actionsDisabled"
+                @click="finish"
+              >
                 {{ isCredit ? 'Finish — Credit' : 'Finish — Cash' }}
               </Button>
             </div>
@@ -825,7 +856,11 @@ watch(
         :phone="finishedInvoicePhone"
         :product-face-names="finishedProductFaceNames"
         :print-customer-copy="printCustomerCopy"
-        @update:open="(v) => (slipOpen = v)"
+        @update:open="
+          (v) => {
+            if (v || finished == null) slipOpen = v
+          }
+        "
         @done="onSlipDone"
       />
 
@@ -844,7 +879,11 @@ watch(
         :print-two-copies="creditPrintTwoCopies"
         :upi-id="settings?.upiId ?? ''"
         :interest-paise-per100="settings?.voucherInterestPaisePer100 ?? 200"
-        @update:open="(v) => (creditFinishOpen = v)"
+        @update:open="
+          (v) => {
+            if (v || finished == null) creditFinishOpen = v
+          }
+        "
         @update:print-invoice="(v) => (creditPrintInvoice = v)"
         @update:print-two-copies="(v) => (creditPrintTwoCopies = v)"
         @done="onCreditFinishDone"

@@ -184,6 +184,22 @@ export function validateTransferLeg(
 
 // ── Money movement schema (Receipt / Payment / Expense / Income) ─────────────
 
+const clientRequestIdSchema = z
+  .string()
+  .trim()
+  .transform((v) => (v === '' ? null : v))
+  .nullable()
+  .optional()
+  .transform((v) => v ?? null)
+
+const draftIdSchema = z
+  .number()
+  .int()
+  .positive()
+  .nullable()
+  .optional()
+  .transform((v) => v ?? null)
+
 /**
  * Authoritative shape for money movements. Amounts are integer **paise**.
  * Pure write-off (cash=0, UPI=0, discount>0) is allowed; all-zero is not.
@@ -204,7 +220,8 @@ export const MoneyTxnSchema = z
       .string()
       .trim()
       .transform((v) => (v === '' ? null : v))
-      .nullable()
+      .nullable(),
+    clientRequestId: clientRequestIdSchema
   })
   .refine((v) => v.cashCollected + v.upiCollected + v.discountAmount > 0, {
     message: 'Enter cash, UPI, or a discount amount',
@@ -268,7 +285,9 @@ export const SaleWriteSchema = z.object({
   upiCollected: integerPaiseNonNeg,
   /** Pre-reserved SA-R sequence from voucher print; null allocates at write time. */
   reservedSeq: z.number().int().positive().nullable(),
-  remarks: z.string().nullable()
+  remarks: z.string().nullable(),
+  clientRequestId: clientRequestIdSchema,
+  draftId: draftIdSchema
 })
 
 /** Authoritative write shape for Purchases (no Loading Charge). */
@@ -280,5 +299,7 @@ export const PurchaseWriteSchema = z.object({
   additionalCharges: integerPaiseNonNeg,
   cashCollected: integerPaiseNonNeg,
   upiCollected: integerPaiseNonNeg,
-  remarks: z.string().nullable()
+  remarks: z.string().nullable(),
+  clientRequestId: clientRequestIdSchema,
+  draftId: draftIdSchema
 })

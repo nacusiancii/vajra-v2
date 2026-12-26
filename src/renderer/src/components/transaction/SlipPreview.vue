@@ -98,7 +98,14 @@ const doneLabel = computed(() => {
 
 <template>
   <Dialog :open="open" @update:open="$emit('update:open', $event)">
-    <DialogContent class="sm:max-w-md" data-testid="slip-preview">
+    <DialogContent
+      :show-close-button="false"
+      class="sm:max-w-md"
+      data-testid="slip-preview"
+      @escape-key-down.prevent
+      @pointer-down-outside.prevent
+      @interact-outside.prevent
+    >
       <DialogHeader>
         <DialogTitle>
           {{ printerless ? 'Write a manual copy' : 'Cash Sale ready' }}

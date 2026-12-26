@@ -21,6 +21,8 @@ import {
   type LineProductLookup
 } from '@domain/transaction-rules'
 import { formatBagKg, formatKgFromG } from '@/lib/format'
+import { useSubmitLock } from '@/lib/submit-lock'
+import { userFacingError } from '@/lib/utils'
 import type { CreateStockTransferInput, TransferLegInput } from '@domain/transaction'
 
 interface LegRow {
@@ -44,6 +46,12 @@ const source = ref<LegRow>(emptyLeg())
 const target = ref<LegRow>(emptyLeg())
 const remarks = ref('')
 const error = ref<string | null>(null)
+const editLoading = ref(false)
+const editRefused = ref(false)
+const submitLock = useSubmitLock()
+const finishDisabled = computed(
+  () => submitLock.locked.value || editLoading.value || editRefused.value
+)
 /** True after a manual target-qty edit; blocks auto-fill until target product changes. */
 const targetQtyDirty = ref(false)
 const targetQtySuggested = ref(false)
@@ -139,11 +147,13 @@ function buildInput(): CreateStockTransferInput {
   return {
     source: src ? [src] : [],
     target: tgt ? [tgt] : [],
-    remarks: remarks.value.trim() || null
+    remarks: remarks.value.trim() || null,
+    clientRequestId: submitLock.clientRequestId.value
   }
 }
 
 function finish(): void {
+  if (finishDisabled.value) return
   error.value = null
   const input = buildInput()
   if (input.source.length === 0 || input.target.length === 0) {
@@ -157,9 +167,17 @@ function finish(): void {
       return
     }
   }
-  const onSuccess = (): void => void router.push('/')
-  if (editId.value) editTransfer.mutate({ id: editId.value, input }, { onSuccess })
-  else createTransfer.mutate(input, { onSuccess })
+  if (!submitLock.begin()) return
+  const onSuccess = (): void => {
+    submitLock.markCommitted()
+    void router.push('/')
+  }
+  const onError = (err: Error): void => {
+    submitLock.release()
+    error.value = userFacingError(err, 'Could not record Stock Transfer')
+  }
+  if (editId.value) editTransfer.mutate({ id: editId.value, input }, { onSuccess, onError })
+  else createTransfer.mutate(input, { onSuccess, onError })
 }
 
 watch(sourceMassG, () => applySuggestedTargetQty())
@@ -167,20 +185,36 @@ watch(sourceMassG, () => applySuggestedTargetQty())
 watch(
   editId,
   async () => {
+    submitLock.reset()
+    editRefused.value = false
+    error.value = null
     if (!editId.value) return
-    const txn = await fetchTransaction(editId.value)
-    if (!txn || txn.type !== 'ST') return
-    // Preserve saved target qty: mark dirty before source write so the watcher cannot overwrite.
-    markTargetQtyManual()
-    const first = (side: 'source' | 'target'): LegRow => {
-      const line = txn.lines.find((l) => l.side === side)
-      return line
-        ? { productId: line.productId, bagSizeG: line.bagSizeG, qty: line.qty }
-        : emptyLeg()
+    editLoading.value = true
+    try {
+      const txn = await fetchTransaction(editId.value)
+      if (!txn || txn.type !== 'ST') {
+        editRefused.value = true
+        error.value = 'This Stock Transfer cannot be edited.'
+        return
+      }
+      // Preserve saved target qty: mark dirty before source write so the watcher cannot overwrite.
+      markTargetQtyManual()
+      const first = (side: 'source' | 'target'): LegRow => {
+        const line = txn.lines.find((l) => l.side === side)
+        return line
+          ? { productId: line.productId, bagSizeG: line.bagSizeG, qty: line.qty }
+          : emptyLeg()
+      }
+      source.value = first('source')
+      target.value = first('target')
+      remarks.value = txn.remarks ?? ''
+      if (txn.voided) {
+        editRefused.value = true
+        error.value = 'Already-voided Stock Transfers cannot be edited.'
+      }
+    } finally {
+      editLoading.value = false
     }
-    source.value = first('source')
-    target.value = first('target')
-    remarks.value = txn.remarks ?? ''
   },
   { immediate: true }
 )
@@ -299,7 +333,15 @@ watch(
     <div class="flex items-center justify-between border-t pt-4">
       <p v-if="error" class="text-sm text-destructive" data-testid="transfer-error">{{ error }}</p>
       <span v-else></span>
-      <Button size="lg" data-testid="transfer-finish" @click="finish">Record Transfer</Button>
+      <Button
+        type="button"
+        size="lg"
+        data-testid="transfer-finish"
+        :disabled="finishDisabled"
+        @click="finish"
+      >
+        Record Transfer
+      </Button>
     </div>
   </div>
 </template>
