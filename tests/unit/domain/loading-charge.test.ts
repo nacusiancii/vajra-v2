@@ -22,17 +22,17 @@ describe('loadingChargeForKg — breakpoint boundaries', () => {
     expect(loadingChargeForKg(10, defaultRules)).toBe(0)
   })
 
-  it('just over 10 kg uses the ≤30 breakpoint (₹10)', () => {
-    expect(loadingChargeForKg(10.001, defaultRules)).toBe(1_000)
+  it('just over 10 kg uses the ≤30 breakpoint (₹7)', () => {
+    expect(loadingChargeForKg(10.001, defaultRules)).toBe(700)
   })
 
-  it('exactly 30 kg uses the ≤30 breakpoint (₹10)', () => {
-    expect(loadingChargeForKg(30, defaultRules)).toBe(1_000)
+  it('exactly 30 kg uses the ≤30 breakpoint (₹7)', () => {
+    expect(loadingChargeForKg(30, defaultRules)).toBe(700)
   })
 
-  it('above 30 kg uses aboveLast (₹12)', () => {
-    expect(loadingChargeForKg(30.001, defaultRules)).toBe(1_200)
-    expect(loadingChargeForKg(50, defaultRules)).toBe(1_200)
+  it('above 30 kg uses aboveLast (₹8)', () => {
+    expect(loadingChargeForKg(30.001, defaultRules)).toBe(800)
+    expect(loadingChargeForKg(50, defaultRules)).toBe(800)
   })
 
   it('returns 0 for non-positive weight', () => {
@@ -41,17 +41,17 @@ describe('loadingChargeForKg — breakpoint boundaries', () => {
   })
 
   it('is order-independent: picks the smallest qualifying upToKg', () => {
-    // Reversed storage order must still map 15 kg → ≤30 band (₹10), not aboveLast.
+    // Reversed storage order must still map 15 kg → ≤30 band (₹7), not aboveLast.
     const reversed = {
       breakpoints: [
-        { upToKg: 30, chargePaise: 1_000 },
+        { upToKg: 30, chargePaise: 700 },
         { upToKg: 10, chargePaise: 0 }
       ],
-      aboveLastPaise: 1_200
+      aboveLastPaise: 800
     }
     expect(loadingChargeForKg(5, reversed)).toBe(0)
-    expect(loadingChargeForKg(15, reversed)).toBe(1_000)
-    expect(loadingChargeForKg(50, reversed)).toBe(1_200)
+    expect(loadingChargeForKg(15, reversed)).toBe(700)
+    expect(loadingChargeForKg(50, reversed)).toBe(800)
   })
 })
 
@@ -60,21 +60,21 @@ describe('computeLoadingCharge — bag and loose parcels', () => {
     expect(computeLoadingCharge([], defaultRules)).toBe(0)
   })
 
-  it('charges each bag by bag weight (50 kg → ₹12)', () => {
-    // 3 × 50kg bags → 3 × 1200 = 3600
+  it('charges each bag by bag weight (50 kg → ₹8)', () => {
+    // 3 × 50kg bags → 3 × 800 = 2400
     expect(computeLoadingCharge([{ isLoose: false, bagSizeG: 50_000, qty: 3 }], defaultRules)).toBe(
-      3_600
+      2_400
     )
   })
 
-  it('25 kg bags use ≤30 breakpoint (₹10 each)', () => {
+  it('25 kg bags use ≤30 breakpoint (₹7 each)', () => {
     expect(computeLoadingCharge([{ isLoose: false, bagSizeG: 25_000, qty: 4 }], defaultRules)).toBe(
-      4_000
+      2_800
     )
   })
 
   it('sums multiple bag lines with different weights', () => {
-    // 2×50 @ ₹12 + 4×25 @ ₹10 + 1×30 @ ₹10 = 24+40+10 = 74 rupees
+    // 2×50 @ ₹8 + 4×25 @ ₹7 + 1×30 @ ₹7 = 16+28+7 = 51 rupees
     expect(
       computeLoadingCharge(
         [
@@ -84,33 +84,33 @@ describe('computeLoadingCharge — bag and loose parcels', () => {
         ],
         defaultRules
       )
-    ).toBe(7_400)
+    ).toBe(5_100)
   })
 
   it('Loose line is one parcel charged by total kg', () => {
-    // 15 kg loose → ≤30 → ₹10
+    // 15 kg loose → ≤30 → ₹7
     expect(computeLoadingCharge([{ isLoose: true, bagSizeG: null, qty: 15 }], defaultRules)).toBe(
-      1_000
+      700
     )
     // 5 kg → ≤10 → ₹0
     expect(computeLoadingCharge([{ isLoose: true, bagSizeG: null, qty: 5 }], defaultRules)).toBe(0)
-    // 40 kg → above → ₹12
+    // 40 kg → above → ₹8
     expect(computeLoadingCharge([{ isLoose: true, bagSizeG: null, qty: 40 }], defaultRules)).toBe(
-      1_200
+      800
     )
   })
 
   it('half bags charge half the per-bag rate (rounded)', () => {
-    // 0.5 × 50kg bag @ ₹12 = ₹6 = 600 paise
+    // 0.5 × 50kg bag @ ₹8 = ₹4 = 400 paise
     expect(
       computeLoadingCharge([{ isLoose: false, bagSizeG: 50_000, qty: 0.5 }], defaultRules)
-    ).toBe(600)
+    ).toBe(400)
   })
 })
 
 describe('line pricing + loading composition (paise)', () => {
   it('grand total = lines + loading + additional', () => {
-    // 2×50kg @ ₹6000/q = ₹6000; loading 2×₹12; additional ₹25 → ₹6050
+    // 2×50kg @ ₹6000/q = ₹6000; loading 2×₹8; additional ₹25 → ₹6041
     const goods = lineTotal({
       isLoose: false,
       qty: 2,
@@ -123,14 +123,14 @@ describe('line pricing + loading composition (paise)', () => {
       defaultRules
     )
     expect(goods).toBe(600_000)
-    expect(loading).toBe(2_400)
-    expect(grandTotal([goods], loading, 2_500)).toBe(604_900)
-    // Discount ₹50 off the same cart → ₹5,999
-    expect(grandTotal([goods], loading, 2_500, 5_000)).toBe(599_900)
+    expect(loading).toBe(1_600)
+    expect(grandTotal([goods], loading, 2_500)).toBe(604_100)
+    // Discount ₹50 off the same cart → ₹5,991
+    expect(grandTotal([goods], loading, 2_500, 5_000)).toBe(599_100)
   })
 
   it('loose line total + loading', () => {
-    // 12.5 kg × ₹60/kg = ₹750; loading ≤30 → ₹10
+    // 12.5 kg × ₹60/kg = ₹750; loading ≤30 → ₹7
     const goods = lineTotal({
       isLoose: true,
       qty: 12.5,
@@ -143,7 +143,7 @@ describe('line pricing + loading composition (paise)', () => {
       defaultRules
     )
     expect(goods).toBe(75_000)
-    expect(loading).toBe(1_000)
+    expect(loading).toBe(700)
   })
 })
 
@@ -200,9 +200,9 @@ describe('settings + bag types', () => {
     expect(DEFAULT_SETTINGS.loadingCharge).toEqual(DEFAULT_LOADING_CHARGE)
     expect(DEFAULT_LOADING_CHARGE.breakpoints).toEqual([
       { upToKg: 10, chargePaise: 0 },
-      { upToKg: 30, chargePaise: 1_000 }
+      { upToKg: 30, chargePaise: 700 }
     ])
-    expect(DEFAULT_LOADING_CHARGE.aboveLastPaise).toBe(1_200)
+    expect(DEFAULT_LOADING_CHARGE.aboveLastPaise).toBe(800)
   })
 
   it('isValidBagSizeG accepts shipped sizes', () => {

@@ -11,18 +11,17 @@ import { dismissAutoPicker, goHome, openManagement, seedProduct } from './helper
  */
 
 /**
- * Configure breakpoints: index 0 = ≤10kg, index 1 = ≤30kg, plus above-last.
- * Defaults already match ₹0 / ₹10 / ₹12 — only override when needed.
+ * Verify and save default breakpoints: index 0 = ≤10kg, index 1 = ≤30kg, plus above-last.
+ * Defaults match ₹0 / ₹7 / ₹8 out of the box.
  */
 async function configureLoadingDefaults(page: Page): Promise<void> {
   await openManagement(page, 'Settings')
   await expect(page.getByTestId('settings-page')).toBeVisible()
-  // Ensure default-like values (form may already have them)
-  await page.getByTestId('loading-bp-kg-0').fill('10')
-  await page.getByTestId('loading-bp-rate-0').fill('0')
-  await page.getByTestId('loading-bp-kg-1').fill('30')
-  await page.getByTestId('loading-bp-rate-1').fill('10')
-  await page.getByTestId('loading-above-rate').fill('12')
+  await expect(page.getByTestId('loading-bp-kg-0')).toHaveValue('10')
+  await expect(page.getByTestId('loading-bp-rate-0')).toHaveValue('0')
+  await expect(page.getByTestId('loading-bp-kg-1')).toHaveValue('30')
+  await expect(page.getByTestId('loading-bp-rate-1')).toHaveValue('7')
+  await expect(page.getByTestId('loading-above-rate')).toHaveValue('8')
   await page.getByTestId('settings-save').click()
   await expect(page.getByTestId('settings-saved')).toBeVisible()
   await goHome(page)
@@ -57,7 +56,7 @@ async function startWalkinSale(page: Page, name: string, place: string): Promise
 test('loading charge: settings → sale total → slip → cash drawer', async ({ page }) => {
   test.setTimeout(90_000)
 
-  // Defaults: ≤10 → ₹0, ≤30 → ₹10, above → ₹12. 50kg bag → ₹12 each.
+  // Defaults: ≤10 → ₹0, ≤30 → ₹7, above → ₹8. 50kg bag → ₹8 each.
   await configureLoadingDefaults(page)
   await seedProduct(page, { name: 'Toor Dal' })
   await purchaseBulk(page, 'Toor Dal', '6000', '10')
@@ -73,31 +72,31 @@ test('loading charge: settings → sale total → slip → cash drawer', async (
   // Goods only: 2 × 50kg = 100kg = 1 quintal × ₹6000
   await expect(page.getByTestId('sale-total')).toContainText('6,000')
 
-  // Opt-in: 2 bags × ₹12 = ₹24 → total ₹6,024
+  // Opt-in: 2 bags × ₹8 = ₹16 → total ₹6,016
   await page.getByTestId('sale-apply-loading').click()
-  await expect(page.getByTestId('sale-apply-loading-label')).toContainText('24')
-  await expect(page.getByTestId('sale-total')).toContainText('6,024')
-  await expect(page.getByTestId('sale-cash')).toHaveValue('6024')
+  await expect(page.getByTestId('sale-apply-loading-label')).toContainText('16')
+  await expect(page.getByTestId('sale-total')).toContainText('6,016')
+  await expect(page.getByTestId('sale-cash')).toHaveValue('6016')
 
   // Toggle off restores goods-only total
   await page.getByTestId('sale-apply-loading').click()
   await expect(page.getByTestId('sale-total')).toContainText('6,000')
   await page.getByTestId('sale-apply-loading').click()
-  await expect(page.getByTestId('sale-total')).toContainText('6,024')
+  await expect(page.getByTestId('sale-total')).toContainText('6,016')
 
   await page.getByTestId('sale-finish').click()
   await expect(page.getByTestId('slip-preview')).toBeVisible()
   await expect(page.getByTestId('slip-preview')).toContainText('Cash Sale ready')
   await expect(page.getByTestId('slip-loading')).toBeVisible()
-  await expect(page.getByTestId('slip-loading')).toContainText('24')
+  await expect(page.getByTestId('slip-loading')).toContainText('16')
   // Grand total on slip includes loading
-  await expect(page.getByTestId('slip-preview')).toContainText('6,024')
+  await expect(page.getByTestId('slip-preview')).toContainText('6,016')
   await page.getByTestId('slip-done').click()
 
   // Done returns Home; open ledger to confirm cash drawer includes loading surcharge.
   await expect(page.getByTestId('home-page')).toBeVisible()
   await openManagement(page, 'Transactions')
-  await expect(page.getByTestId('drawer-summary')).toContainText('6,024')
+  await expect(page.getByTestId('drawer-summary')).toContainText('6,016')
   await goHome(page)
 
   // Stock: 10 − 2 = 8 (loading is money only)
@@ -117,7 +116,7 @@ test('loading charge uses bag weight breakpoints, not bag-type table', async ({ 
   // Cart opens with one blank goods row — no Add Line needed to start.
   await page.getByTestId('cart-product').click()
   await page.getByRole('option', { name: 'Toor Dal' }).click()
-  // Override to 25 kg bags: same 100kg goods, loading from 25kg band (₹10)
+  // Override to 25 kg bags: same 100kg goods, loading from 25kg band (₹7)
   await page.getByTestId('cart-bag').click()
   await page.getByRole('option', { name: '25 kg' }).click()
   await page.getByTestId('cart-rate').fill('6000')
@@ -125,12 +124,12 @@ test('loading charge uses bag weight breakpoints, not bag-type table', async ({ 
 
   await expect(page.getByTestId('sale-total')).toContainText('6,000')
   await page.getByTestId('sale-apply-loading').click()
-  // 4 × ₹10 = ₹40
-  await expect(page.getByTestId('sale-apply-loading-label')).toContainText('40')
-  await expect(page.getByTestId('sale-total')).toContainText('6,040')
+  // 4 × ₹7 = ₹28
+  await expect(page.getByTestId('sale-apply-loading-label')).toContainText('28')
+  await expect(page.getByTestId('sale-total')).toContainText('6,028')
 
   await page.getByTestId('sale-finish').click()
-  await expect(page.getByTestId('slip-loading')).toContainText('40')
+  await expect(page.getByTestId('slip-loading')).toContainText('28')
   await page.getByTestId('slip-done').click()
   await goHome(page)
 
@@ -196,7 +195,11 @@ test('edit keeps loading opt-in when stored charge is ₹0 (free band)', async (
   await expect(page.getByTestId('home-page')).toBeVisible()
 
   // Edit the live Sale from Home recent list
-  await page.getByTestId('home-txn-row').first().getByTestId('txn-edit').click()
+  await page
+    .getByTestId('home-txn-row')
+    .filter({ hasText: 'Free Band Edit' })
+    .getByTestId('txn-edit')
+    .click()
   await expect(page.getByTestId('sale-page')).toBeVisible()
   // Toggle must still be on (amount is still ₹0 free band)
   await expect(page.getByTestId('sale-apply-loading')).toHaveAttribute('data-state', 'checked')
@@ -209,8 +212,8 @@ test('edit keeps loading opt-in when stored charge is ₹0 (free band)', async (
   await page.getByRole('option', { name: 'Toor Dal' }).click()
   await page.getByTestId('cart-rate').last().fill('6000')
   await page.getByTestId('cart-qty').last().fill('1')
-  // 50 kg bag → above → ₹12 loading
-  await expect(page.getByTestId('sale-loading-amount')).toContainText('12')
+  // 50 kg bag → above → ₹8 loading
+  await expect(page.getByTestId('sale-loading-amount')).toContainText('8.00')
 })
 
 test('loose line: kg × price/kg total, stock delta, loading by total kg', async ({ page }) => {
@@ -226,19 +229,19 @@ test('loose line: kg × price/kg total, stock delta, loading by total kg', async
   await page.getByRole('option', { name: 'Toor Dal' }).click()
   await page.getByTestId('cart-bag').click()
   await page.getByRole('option', { name: 'Loose' }).click()
-  // 15 kg × ₹60/kg = ₹900; loading ≤30 → ₹10
+  // 15 kg × ₹60/kg = ₹900; loading ≤30 → ₹7
   await page.getByTestId('cart-rate').fill('60')
   await page.getByTestId('cart-qty').fill('15')
 
   await expect(page.getByTestId('sale-total')).toContainText('900')
   await page.getByTestId('sale-apply-loading').click()
-  await expect(page.getByTestId('sale-apply-loading-label')).toContainText('10')
-  await expect(page.getByTestId('sale-total')).toContainText('910')
+  await expect(page.getByTestId('sale-apply-loading-label')).toContainText('7.00')
+  await expect(page.getByTestId('sale-total')).toContainText('907')
 
   await page.getByTestId('sale-finish').click()
   await expect(page.getByTestId('slip-preview')).toBeVisible()
   await expect(page.getByTestId('slip-line-loose')).toBeVisible()
-  await expect(page.getByTestId('slip-loading')).toContainText('10')
+  await expect(page.getByTestId('slip-loading')).toContainText('7.00')
   await page.getByTestId('slip-done').click()
   await goHome(page)
 
