@@ -64,7 +64,7 @@ const SCHEMA = `
     -- High-water for Credit Sale sequences reserved at voucher print before finish (ADR-0009).
     -- Invoice and voucher share the same transaction ID; this only holds pre-finish reservations.
     credit_sale_reserved INTEGER NOT NULL DEFAULT 0,
-    -- Finished-ledger watermark: bumped on every create / Edit void-successor.
+    -- Exportable-record watermark: bumped on every finished txn write and Journal write (create / Edit / Cancel).
     -- last_export_generation is set when EOD export succeeds; Approve requires equality.
     ledger_generation INTEGER NOT NULL DEFAULT 0,
     last_export_generation INTEGER

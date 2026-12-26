@@ -2,15 +2,32 @@ import { describe, expect, it } from 'vitest'
 import ExcelJS from 'exceljs'
 import { eodReportFilename } from '@shared/eod-filename'
 import {
+  AUDIT_HEADERS,
   buildEodReportXlsx,
   EOD_SHEET_NAMES,
+  INVENTORY_HEADERS,
+  JOURNALS_HEADERS,
   PAPER_HEADER_ROW,
   RECEIPTS_PAYMENTS_HEADERS,
   SALES_PURCHASES_HEADERS,
+  STOCK_TRANSFERS_HEADERS,
+  SUMMARY_FIRST_DATA_ROW,
+  SUMMARY_HEADER_ROW,
+  SUMMARY_HEADERS,
+  SUMMARY_LAST_DATA_ROW,
+  SUMMARY_NET_ROW,
   type EodSheetName
 } from '@shared/eod-xlsx'
-import type { BusinessDay, InventoryRow, Txn, TxnLine } from '@domain/transaction'
+import {
+  summariseDrawer,
+  type BusinessDay,
+  type InventoryRow,
+  type Txn,
+  type TxnLine
+} from '@domain/transaction'
+import type { Journal } from '@domain/journal'
 import type { Customer } from '@domain/types'
+import { paiseToRupees } from '@domain/units'
 
 function stubLine(partial: Partial<TxnLine> & Pick<TxnLine, 'id' | 'productName'>): TxnLine {
   return {
@@ -57,6 +74,20 @@ function stubTxn(partial: Partial<Txn> & Pick<Txn, 'type' | 'voided' | 'id'>): T
   }
 }
 
+function stubJournal(partial: Partial<Journal> & Pick<Journal, 'id' | 'seq'>): Journal {
+  return {
+    rev: 0,
+    debit: null,
+    credit: null,
+    remarks: null,
+    voided: false,
+    successorId: null,
+    successorSerial: null,
+    createdAt: '2026-05-23T10:00:00.000Z',
+    ...partial
+  }
+}
+
 const day: BusinessDay = {
   id: 1,
   startDate: '2026-05-23',
@@ -68,9 +99,8 @@ const day: BusinessDay = {
 }
 
 /**
- * Fixture day book: SA cash (goods + loading), SA credit (goods + discount), PU,
- * RE, PA, IN, EX, voided SA + voided RE.
- * Line Items: live SA/PU goods + synthetics; Money: live RE/PA/IN/EX only.
+ * Fixture day book: SA cash (goods + loading), SA credit (goods + discount),
+ * PU cash, PU credit, RE, PA, IN, EX, ST (live + voided), voided SA + voided RE.
  */
 const txns: Txn[] = [
   stubTxn({
@@ -81,7 +111,8 @@ const txns: Txn[] = [
     saleMode: 'cash',
     walkinName: 'Walk-in buyer',
     walkinPlace: 'Tenali',
-    cashIn: 50_000,
+    cashIn: 40_000,
+    upiIn: 10_000,
     total: 50_000,
     loadingCharges: 1_000,
     loadingApplied: true,
@@ -145,6 +176,28 @@ const txns: Txn[] = [
     ]
   }),
   stubTxn({
+    id: 'PU-R-1-23052026',
+    type: 'PU',
+    voided: false,
+    seq: 1,
+    saleMode: 'credit',
+    customerName: 'Mill Direct',
+    creditAmount: 80_000,
+    total: 80_000,
+    lines: [
+      stubLine({
+        id: 302,
+        productName: 'Moong Dal',
+        productId: 2,
+        qty: 2,
+        bagSizeG: 50_000,
+        quintalRate: 800_000,
+        lineTotal: 80_000,
+        stockDelta: 100_000
+      })
+    ]
+  }),
+  stubTxn({
     id: 'RE-1-23052026',
     type: 'RE',
     voided: false,
@@ -192,6 +245,56 @@ const txns: Txn[] = [
     remarks: 'staff tea'
   }),
   stubTxn({
+    id: 'ST-2-23052026',
+    type: 'ST',
+    voided: false,
+    seq: 2,
+    remarks: 'rebagging',
+    lines: [
+      stubLine({
+        id: 401,
+        side: 'target',
+        productName: 'Toor Dal 25kg',
+        productId: 3,
+        qty: 4,
+        bagSizeG: 25_000,
+        quintalRate: null,
+        stockDelta: 100_000,
+        lineTotal: 0
+      }),
+      stubLine({
+        id: 402,
+        side: 'source',
+        productName: 'Toor Dal Premium',
+        productId: 1,
+        qty: 2,
+        bagSizeG: 50_000,
+        quintalRate: null,
+        stockDelta: -100_000,
+        lineTotal: 0
+      })
+    ]
+  }),
+  stubTxn({
+    id: 'ST-1-23052026',
+    type: 'ST',
+    voided: true,
+    seq: 1,
+    successorId: 'ST-1.1-23052026',
+    lines: [
+      stubLine({
+        id: 403,
+        side: 'source',
+        productName: 'Void Transfer Product',
+        qty: 1,
+        bagSizeG: 50_000,
+        quintalRate: null,
+        stockDelta: -50_000,
+        lineTotal: 0
+      })
+    ]
+  }),
+  stubTxn({
     id: 'RE-2-23052026',
     type: 'RE',
     voided: true,
@@ -218,6 +321,43 @@ const txns: Txn[] = [
   })
 ]
 
+const journals: Journal[] = [
+  stubJournal({
+    id: 3,
+    seq: 2,
+    rev: 0,
+    debit: { name: 'Suresh', amount: 25_000, customerId: null },
+    credit: { name: 'Ramesh', amount: 15_000, customerId: null },
+    remarks: 'rate adjustment'
+  }),
+  stubJournal({
+    id: 1,
+    seq: 1,
+    rev: 0,
+    debit: { name: 'Old Party', amount: 10_000, customerId: null },
+    voided: true,
+    successorId: 2,
+    successorSerial: 'J-1.1'
+  }),
+  stubJournal({
+    id: 2,
+    seq: 1,
+    rev: 1,
+    debit: { name: 'Ravi Traders', amount: 30_000, customerId: 7 },
+    credit: null,
+    remarks: 'debit only'
+  }),
+  stubJournal({
+    id: 4,
+    seq: 3,
+    rev: 0,
+    credit: { name: 'Cancelled Party', amount: 5_000, customerId: null },
+    voided: true,
+    successorId: null,
+    successorSerial: null
+  })
+]
+
 const inventory: InventoryRow[] = [
   {
     productId: 1,
@@ -230,6 +370,58 @@ const inventory: InventoryRow[] = [
     transferIn: 0,
     transferOut: 50_000,
     closing: 600_000,
+    negative: false
+  },
+  {
+    productId: 2,
+    productName: 'Idle Zero Product',
+    productGroupName: 'Moong Dal',
+    defaultBagSizeG: 50_000,
+    opening: 0,
+    purchased: 0,
+    sold: 0,
+    transferIn: 0,
+    transferOut: 0,
+    closing: 0,
+    negative: false
+  },
+  {
+    productId: 3,
+    productName: 'Sold Out Today',
+    productGroupName: 'Chana Dal',
+    defaultBagSizeG: 50_000,
+    opening: 100_000,
+    purchased: 0,
+    sold: 100_000,
+    transferIn: 0,
+    transferOut: 0,
+    closing: 0,
+    negative: false
+  },
+  {
+    productId: 4,
+    productName: 'Shortfall Product',
+    productGroupName: 'Urad Dal',
+    defaultBagSizeG: 50_000,
+    opening: 0,
+    purchased: 0,
+    sold: 50_000,
+    transferIn: 0,
+    transferOut: 0,
+    closing: -50_000,
+    negative: true
+  },
+  {
+    productId: 5,
+    productName: 'Net Zero Transfer',
+    productGroupName: 'Urad Dal',
+    defaultBagSizeG: 50_000,
+    opening: 0,
+    purchased: 0,
+    sold: 0,
+    transferIn: 50_000,
+    transferOut: 50_000,
+    closing: 0,
     negative: false
   }
 ]
@@ -247,8 +439,15 @@ const ravi: Customer = {
   updatedAt: ''
 }
 
-async function loadWorkbook(list: Txn[] = txns): Promise<ExcelJS.Workbook> {
-  const buf = await buildEodReportXlsx(day, list, inventory, { customers: [ravi] })
+async function loadWorkbook(
+  list: Txn[] = txns,
+  journalList: Journal[] = journals,
+  inv: InventoryRow[] = inventory
+): Promise<ExcelJS.Workbook> {
+  const buf = await buildEodReportXlsx(day, list, inv, {
+    customers: [ravi],
+    journals: journalList
+  })
   const wb = new ExcelJS.Workbook()
   // ExcelJS typings declare a Buffer that extends ArrayBuffer — cast is safe.
   await wb.xlsx.load(buf as unknown as ExcelJS.Buffer)
@@ -259,23 +458,6 @@ function sheet(wb: ExcelJS.Workbook, name: EodSheetName): ExcelJS.Worksheet {
   const ws = wb.getWorksheet(name)
   expect(ws, `sheet ${name}`).toBeDefined()
   return ws!
-}
-
-/** Find a label in column A and return column B's raw cell value on that row. */
-function summaryCellValue(ws: ExcelJS.Worksheet, label: string): ExcelJS.CellValue {
-  for (let r = 1; r <= (ws.rowCount || 20); r++) {
-    if (ws.getCell(r, 1).value === label) {
-      return ws.getCell(r, 2).value
-    }
-  }
-  throw new Error(`Summary label not found: ${label}`)
-}
-
-/** Find a label in column A and return the numeric value of column B on that row. */
-function summaryAmount(ws: ExcelJS.Worksheet, label: string): number {
-  const v = summaryCellValue(ws, label)
-  expect(typeof v).toBe('number')
-  return v as number
 }
 
 /** ExcelJS may return formula as string or `{ formula }` after round-trip. */
@@ -294,10 +476,14 @@ describe('eodReportFilename', () => {
   })
 })
 
-/** Rows below the header as text; numbers as the sheet's `0.00` money format shows them. */
-function rowsText(ws: ExcelJS.Worksheet, cols: number): string[][] {
+/** Rows below the header as text; numbers as fixed 2-decimal strings. */
+function rowsText(
+  ws: ExcelJS.Worksheet,
+  cols: number,
+  startRow = PAPER_HEADER_ROW + 1
+): string[][] {
   const out: string[][] = []
-  for (let r = PAPER_HEADER_ROW + 1; r <= ws.rowCount; r++) {
+  for (let r = startRow; r <= ws.rowCount; r++) {
     const row: string[] = []
     for (let c = 1; c <= cols; c++) {
       const v = ws.getCell(r, c).value
@@ -309,32 +495,46 @@ function rowsText(ws: ExcelJS.Worksheet, cols: number): string[][] {
 }
 
 describe('buildEodReportXlsx', () => {
-  it('emits the paper sheets first, then Inventory, Summary and Audit', async () => {
+  it('emits all 7 sheets in the pinned workbook order', async () => {
     const wb = await loadWorkbook()
     expect(wb.worksheets.map((w) => w.name)).toEqual([...EOD_SHEET_NAMES])
+    expect(EOD_SHEET_NAMES).toEqual([
+      'Sales & Purchases',
+      'Receipts & Payments',
+      'Journals',
+      'Stock Transfers',
+      'Inventory',
+      'Summary',
+      'Audit'
+    ])
   })
 
-  it('Sales & Purchases: paper columns, groups in paper order, Total row per order, no voided', async () => {
+  it('Sales & Purchases: Date first column, paper groups, Total row per order, no voided', async () => {
     const wb = await loadWorkbook()
     const ws = sheet(wb, 'Sales & Purchases')
     expect(ws.getCell(1, 1).text).toContain('Date: 23-05-2026')
     const header = SALES_PURCHASES_HEADERS.map((_, i) => ws.getCell(PAPER_HEADER_ROW, i + 1).text)
     expect(header).toEqual([...SALES_PURCHASES_HEADERS])
+    expect(header[0]).toBe('Date')
 
     const col = (h: (typeof SALES_PURCHASES_HEADERS)[number]): number =>
       SALES_PURCHASES_HEADERS.indexOf(h)
     const rows = rowsText(ws, SALES_PURCHASES_HEADERS.length).filter((r) => r.some(Boolean))
-    // Credit Sale (product, Total, subtotal), Cash Sale (…), Cash Purchase (…)
-    expect(rows.map((r) => [r[col('Sale type')], r[col('Product')]])).toEqual([
-      ['Credit Sale', 'Moong Dal'],
-      ['Credit Sale', 'Total'],
-      ['Credit Sale total', ''],
-      ['Cash Sale', 'Toor Dal Premium'],
-      ['Cash Sale', 'Total'],
-      ['Cash Sale total', ''],
-      ['Cash Purchase', 'Toor Dal Premium'],
-      ['Cash Purchase', 'Total'],
-      ['Cash Purchase total', '']
+
+    // Credit Sale, Cash Sale, Cash Purchase, Credit Purchase — Date on line & Total rows, blank on subtotals.
+    expect(rows.map((r) => [r[col('Date')], r[col('Sale type')], r[col('Product')]])).toEqual([
+      ['23-05-2026', 'Credit Sale', 'Moong Dal'],
+      ['23-05-2026', 'Credit Sale', 'Total'],
+      ['', 'Credit Sale total', ''],
+      ['23-05-2026', 'Cash Sale', 'Toor Dal Premium'],
+      ['23-05-2026', 'Cash Sale', 'Total'],
+      ['', 'Cash Sale total', ''],
+      ['23-05-2026', 'Cash Purchase', 'Toor Dal Premium'],
+      ['23-05-2026', 'Cash Purchase', 'Total'],
+      ['', 'Cash Purchase total', ''],
+      ['23-05-2026', 'Credit Purchase', 'Moong Dal'],
+      ['23-05-2026', 'Credit Purchase', 'Total'],
+      ['', 'Credit Purchase total', '']
     ])
     expect(rows.some((r) => r[col('Product')] === 'Void product')).toBe(false)
 
@@ -352,17 +552,20 @@ describe('buildEodReportXlsx', () => {
     // Cash sale: Loading sits on the product row it was saved on, not on the Total row.
     expect(rows[3][col('Loading')]).toBe('10.00')
     expect(rows[4][col('Loading')]).toBe('')
-    expect(rows[4][col('Cash')]).toBe('500.00')
+    expect(rows[4][col('Cash')]).toBe('400.00')
+    expect(rows[4][col('UPI')]).toBe('100.00')
     // Purchase pays out: Cash column shows cash paid.
     expect(rows[7][col('Cash')]).toBe('100.00')
   })
 
-  it('Sales & Purchases: group subtotals are live SUMs over the group rows', async () => {
+  it('Sales & Purchases: group subtotals are live SUMs over shifted columns with Date blank', async () => {
     const wb = await loadWorkbook()
     const ws = sheet(wb, 'Sales & Purchases')
     // Credit Sale: product row 4, Total row 5, subtotal row 6.
     const totalCol = ws.getColumn(SALES_PURCHASES_HEADERS.indexOf('Total') + 1).letter
-    expect(ws.getCell(6, 1).text).toBe('Credit Sale total')
+    expect(totalCol).toBe('O')
+    expect(ws.getCell(6, 1).value).toBeNull()
+    expect(ws.getCell(6, 2).text).toBe('Credit Sale total')
     expect(cellFormula(ws.getCell(`${totalCol}6`).value)).toBe(`SUM(${totalCol}4:${totalCol}5)`)
   })
 
@@ -395,32 +598,36 @@ describe('buildEodReportXlsx', () => {
         })
       ]
     })
-    const wb = await loadWorkbook([sale])
+    const wb = await loadWorkbook([sale], [])
     const ws = sheet(wb, 'Sales & Purchases')
     const loading = SALES_PURCHASES_HEADERS.indexOf('Loading')
     const rows = rowsText(ws, SALES_PURCHASES_HEADERS.length)
     expect(rows.slice(0, 3).map((r) => r[loading])).toEqual(['24.00', '10.00', ''])
   })
 
-  it('Receipts & Payments: groups Receipt, Income, Expense, Payment with Less and Total (incl. less)', async () => {
+  it('Receipts & Payments: Date first column, Sl.No, groups, Less and Total (incl. less)', async () => {
     const wb = await loadWorkbook()
     const ws = sheet(wb, 'Receipts & Payments')
     const header = RECEIPTS_PAYMENTS_HEADERS.map((_, i) => ws.getCell(PAPER_HEADER_ROW, i + 1).text)
     expect(header).toEqual([...RECEIPTS_PAYMENTS_HEADERS])
+    expect(header[0]).toBe('Date')
+    expect(header[2]).toBe('Sl.No')
 
+    const col = (h: (typeof RECEIPTS_PAYMENTS_HEADERS)[number]): number =>
+      RECEIPTS_PAYMENTS_HEADERS.indexOf(h)
     const rows = rowsText(ws, RECEIPTS_PAYMENTS_HEADERS.length).filter((r) => r.some(Boolean))
-    expect(rows.map((r) => r[0])).toEqual([
-      'Receipt',
-      'Receipt total',
-      'Income',
-      'Income total',
-      'Expense',
-      'Expense total',
-      'Payment',
-      'Payment total'
+    expect(rows.map((r) => [r[col('Date')], r[col('Type')], r[col('Sl.No')]])).toEqual([
+      ['23-05-2026', 'Receipt', '1'],
+      ['', 'Receipt total', ''],
+      ['23-05-2026', 'Income', '1'],
+      ['', 'Income total', ''],
+      ['23-05-2026', 'Expense', '1'],
+      ['', 'Expense total', ''],
+      ['23-05-2026', 'Payment', '1'],
+      ['', 'Payment total', '']
     ])
     // Receipt: Ravi from Customer Master; ₹50 cash + ₹20 UPI + ₹1 less = ₹71 face.
-    expect(rows[0].slice(1, 10)).toEqual([
+    expect(rows[0].slice(3, 12)).toEqual([
       'Ravi Traders',
       'Guntur',
       '9876543210',
@@ -432,38 +639,279 @@ describe('buildEodReportXlsx', () => {
       'partial settle'
     ])
     // Expense: free-form label, cash out shown as Cash.
-    expect(rows[4][4]).toBe('Tea')
-    expect(rows[4][5]).toBe('2.00')
+    expect(rows[4][col('Label')]).toBe('Tea')
+    expect(rows[4][col('Cash')]).toBe('2.00')
     // Voided receipt excluded.
-    expect(rows.some((r) => r[1] === 'Voided receipt party')).toBe(false)
-    expect(cellFormula(ws.getCell(5, 9).value)).toBe('SUM(I4:I4)')
+    expect(rows.some((r) => r[col('Customer name')] === 'Voided receipt party')).toBe(false)
+    // Total (incl. less) is column K (11); row 4 is Receipt data, row 5 is subtotal.
+    expect(ws.getCell(5, 1).value).toBeNull()
+    expect(cellFormula(ws.getCell(5, 11).value)).toBe('SUM(K4:K4)')
   })
 
-  it('Summary has static in/out and formula nets; credit sales (rupees)', async () => {
+  it('Journals: Date first column, live Journals sorted by seq/rev, voided excluded, live SUM subtotal', async () => {
+    const wb = await loadWorkbook()
+    const ws = sheet(wb, 'Journals')
+    expect(ws.getCell(1, 1).text).toBe('Journals — Date: 23-05-2026')
+    const header = JOURNALS_HEADERS.map((_, i) => ws.getCell(PAPER_HEADER_ROW, i + 1).text)
+    expect(header).toEqual([...JOURNALS_HEADERS])
+
+    const rows = rowsText(ws, JOURNALS_HEADERS.length).filter((r) => r.some(Boolean))
+    // J-1.1 (seq 1, rev 1) first, then J-2 (seq 2, rev 0), then Journals total.
+    expect(rows.slice(0, 2)).toEqual([
+      ['23-05-2026', 'J-1.1', 'Ravi Traders', '300.00', '', '', 'debit only'],
+      ['23-05-2026', 'J-2', 'Suresh', '250.00', 'Ramesh', '150.00', 'rate adjustment']
+    ])
+    // Voided / cancelled journals excluded.
+    expect(rows.some((r) => r[2] === 'Old Party' || r[4] === 'Cancelled Party')).toBe(false)
+
+    // Subtotal row 6: Date blank, label in col 2, SUM on D (Debit Amount) and F (Credit Amount).
+    expect(ws.getCell(6, 1).value).toBeNull()
+    expect(ws.getCell(6, 2).text).toBe('Journals total')
+    expect(cellFormula(ws.getCell('D6').value)).toBe('SUM(D4:D5)')
+    expect(cellFormula(ws.getCell('F6').value)).toBe('SUM(F4:F5)')
+  })
+
+  it('Journals: emits header without subtotal row when no live Journals exist', async () => {
+    const wb = await loadWorkbook(txns, [journals[1], journals[3]])
+    const ws = sheet(wb, 'Journals')
+    expect(ws.rowCount).toBe(PAPER_HEADER_ROW)
+  })
+
+  it('Stock Transfers: Date first column, live ST legs (Source then Target), voided excluded', async () => {
+    const wb = await loadWorkbook()
+    const ws = sheet(wb, 'Stock Transfers')
+    expect(ws.getCell(1, 1).text).toBe('Stock Transfers — Date: 23-05-2026')
+    const header = STOCK_TRANSFERS_HEADERS.map((_, i) => ws.getCell(PAPER_HEADER_ROW, i + 1).text)
+    expect(header).toEqual([...STOCK_TRANSFERS_HEADERS])
+
+    const rows = rowsText(ws, STOCK_TRANSFERS_HEADERS.length).filter((r) => r.some(Boolean))
+    // Source leg ordered before Target leg even when fixture lines were target-first.
+    expect(rows).toEqual([
+      ['23-05-2026', '2', 'Source', 'Toor Dal Premium', '2.00', '50 kg', '100.00', 'rebagging'],
+      ['23-05-2026', '2', 'Target', 'Toor Dal 25kg', '4.00', '25 kg', '100.00', 'rebagging']
+    ])
+    // Voided ST excluded.
+    expect(rows.some((r) => r[3] === 'Void Transfer Product')).toBe(false)
+  })
+
+  it('Inventory: Date first column, Diff = H-I, excludes all-zero rows while keeping edge cases', async () => {
+    const wb = await loadWorkbook()
+    const ws = sheet(wb, 'Inventory')
+    const header = INVENTORY_HEADERS.map((_, i) => ws.getCell(2, i + 1).text)
+    expect(header).toEqual([...INVENTORY_HEADERS])
+
+    const products: string[] = []
+    for (let r = 3; r <= ws.rowCount; r++) {
+      expect(ws.getCell(r, 1).value).toBe('23-05-2026')
+      products.push(ws.getCell(r, 3).text)
+      expect(ws.getCell(r, 9).value).toBeNull()
+      expect(cellFormula(ws.getCell(r, 10).value)).toBe(`H${r}-I${r}`)
+    }
+
+    // All-zero 'Idle Zero Product' excluded; zero-closing active rows and negative closing kept.
+    expect(products).toEqual([
+      'Toor Dal Premium',
+      'Sold Out Today',
+      'Shortfall Product',
+      'Net Zero Transfer'
+    ])
+    expect(ws.getCell(3, 8).value).toBe(12)
+  })
+
+  it('Summary: Type × (Cash, UPI, Credit) signed matrix with SUM Net formulas matching summariseDrawer', async () => {
     const wb = await loadWorkbook()
     const ws = sheet(wb, 'Summary')
     expect(ws.getCell('B2').value).toBe('2026-05-23')
-    expect(summaryAmount(ws, 'Cash in')).toBe(555)
-    expect(summaryAmount(ws, 'Cash out')).toBe(132)
-    expect(cellFormula(summaryCellValue(ws, 'Cash net'))).toBe('B6-B7')
-    expect(cellFormula(summaryCellValue(ws, 'UPI net'))).toBe('B9-B10')
-    expect(summaryAmount(ws, 'Credit Sales')).toBe(1200)
+    expect(SUMMARY_HEADERS.map((_, i) => ws.getCell(SUMMARY_HEADER_ROW, i + 1).text)).toEqual([
+      ...SUMMARY_HEADERS
+    ])
+
+    const matrix = [
+      { row: 6, type: 'Sales', cash: 400, upi: 100, credit: 1200 },
+      { row: 7, type: 'Purchases', cash: -100, upi: 0, credit: -800 },
+      { row: 8, type: 'Receipts', cash: 50, upi: 20, credit: null },
+      { row: 9, type: 'Payments', cash: -30, upi: -10, credit: null },
+      { row: 10, type: 'Income', cash: 5, upi: 0, credit: null },
+      { row: 11, type: 'Expenses', cash: -2, upi: 0, credit: null }
+    ]
+
+    for (const expected of matrix) {
+      expect(ws.getCell(expected.row, 1).value).toBe(expected.type)
+      const cashVal = ws.getCell(expected.row, 2).value
+      const upiVal = ws.getCell(expected.row, 3).value
+      const creditVal = ws.getCell(expected.row, 4).value
+      expect(cashVal).toBe(expected.cash)
+      expect(upiVal).toBe(expected.upi)
+      expect(creditVal).toBe(expected.credit)
+      expect(ws.getCell(expected.row, 2).numFmt).toBe('+0.00;-0.00;0.00')
+      expect(ws.getCell(expected.row, 3).numFmt).toBe('+0.00;-0.00;0.00')
+      if (expected.credit !== null) {
+        expect(ws.getCell(expected.row, 4).numFmt).toBe('+0.00;-0.00;0.00')
+      }
+    }
+
+    // Net row formulas
+    expect(ws.getCell(SUMMARY_NET_ROW, 1).value).toBe('Net')
+    expect(cellFormula(ws.getCell(SUMMARY_NET_ROW, 2).value)).toBe(
+      `SUM(B${SUMMARY_FIRST_DATA_ROW}:B${SUMMARY_LAST_DATA_ROW})`
+    )
+    expect(cellFormula(ws.getCell(SUMMARY_NET_ROW, 3).value)).toBe(
+      `SUM(C${SUMMARY_FIRST_DATA_ROW}:C${SUMMARY_LAST_DATA_ROW})`
+    )
+    expect(cellFormula(ws.getCell(SUMMARY_NET_ROW, 4).value)).toBe(
+      `SUM(D${SUMMARY_FIRST_DATA_ROW}:D${SUMMARY_LAST_DATA_ROW})`
+    )
+
+    // Verify mathematical equivalence with summariseDrawer (Journals have zero effect).
+    const drawer = summariseDrawer(txns)
+    const sumCol = (colIdx: number): number => {
+      let total = 0
+      for (let r = SUMMARY_FIRST_DATA_ROW; r <= SUMMARY_LAST_DATA_ROW; r++) {
+        const v = ws.getCell(r, colIdx).value
+        if (typeof v === 'number') total += v
+      }
+      return Number(total.toFixed(2))
+    }
+    expect(sumCol(2)).toBe(paiseToRupees(drawer.cashNet))
+    expect(sumCol(3)).toBe(paiseToRupees(drawer.upiNet))
+    expect(sumCol(4)).toBe(paiseToRupees(drawer.creditSales - drawer.creditPurchases))
   })
 
-  it('Inventory has empty Physical and Diff formula per product row', async () => {
-    const wb = await loadWorkbook()
-    const ws = sheet(wb, 'Inventory')
-    expect(ws.getCell(3, 2).value).toBe('Toor Dal Premium')
-    expect(ws.getCell(3, 7).value).toBe(12)
-    expect(ws.getCell(3, 8).value).toBeNull()
-    expect(cellFormula(ws.getCell(3, 9).value)).toBe('G3-H3')
-  })
-
-  it('Audit lists voided rows with their successor', async () => {
+  it('Audit: Date first column, lists voided transactions and voided/cancelled Journals', async () => {
     const wb = await loadWorkbook()
     const ws = sheet(wb, 'Audit')
-    expect(ws.getCell(2, 1).value).toBe('RE-2-23052026')
-    expect(ws.getCell(2, 4).value).toBe('RE-2.1-23052026')
-    expect(ws.getCell(3, 1).value).toBe('SA-C-3-23052026')
+    expect(AUDIT_HEADERS.map((_, i) => ws.getCell(1, i + 1).text)).toEqual([...AUDIT_HEADERS])
+
+    // Voided txns: ST-1, RE-2, SA-C-3
+    expect(ws.getCell(2, 1).value).toBe('23-05-2026')
+    expect(ws.getCell(2, 2).value).toBe('ST-1-23052026')
+    expect(ws.getCell(2, 5).value).toBe('ST-1.1-23052026')
+
+    expect(ws.getCell(3, 1).value).toBe('23-05-2026')
+    expect(ws.getCell(3, 2).value).toBe('RE-2-23052026')
+    expect(ws.getCell(3, 4).value).toBe(880)
+    expect(ws.getCell(3, 5).value).toBe('RE-2.1-23052026')
+
+    expect(ws.getCell(4, 1).value).toBe('23-05-2026')
+    expect(ws.getCell(4, 2).value).toBe('SA-C-3-23052026')
+
+    // Voided/cancelled Journals: J-1 (edited -> J-1.1) and J-3 (cancelled)
+    expect(ws.getCell(5, 1).value).toBe('23-05-2026')
+    expect(ws.getCell(5, 2).value).toBe('J-1')
+    expect(ws.getCell(5, 3).value).toBe('Journal J-1')
+    expect(ws.getCell(5, 4).value).toBeNull()
+    expect(ws.getCell(5, 5).value).toBe('J-1.1')
+
+    expect(ws.getCell(6, 1).value).toBe('23-05-2026')
+    expect(ws.getCell(6, 2).value).toBe('J-3')
+    expect(ws.getCell(6, 3).value).toBe('Journal J-3')
+    expect(ws.getCell(6, 4).value).toBeNull()
+    expect(ws.getCell(6, 5).value).toBe('cancelled')
+  })
+
+  it('handles an empty day cleanly across all 7 sheets with no stray subtotals', async () => {
+    const wb = await loadWorkbook([], [], [])
+    expect(wb.worksheets.map((w) => w.name)).toEqual([...EOD_SHEET_NAMES])
+    expect(sheet(wb, 'Sales & Purchases').rowCount).toBe(PAPER_HEADER_ROW)
+    expect(sheet(wb, 'Receipts & Payments').rowCount).toBe(PAPER_HEADER_ROW)
+    expect(sheet(wb, 'Journals').rowCount).toBe(PAPER_HEADER_ROW)
+    expect(sheet(wb, 'Stock Transfers').rowCount).toBe(PAPER_HEADER_ROW)
+    expect(sheet(wb, 'Inventory').rowCount).toBe(2)
+    expect(sheet(wb, 'Audit').rowCount).toBe(1)
+
+    const summary = sheet(wb, 'Summary')
+    for (let r = SUMMARY_FIRST_DATA_ROW; r <= SUMMARY_LAST_DATA_ROW; r++) {
+      expect(summary.getCell(r, 2).value).toBe(0)
+      expect(summary.getCell(r, 3).value).toBe(0)
+      if (r <= 7) expect(summary.getCell(r, 4).value).toBe(0)
+      else expect(summary.getCell(r, 4).value).toBeNull()
+    }
+    expect(cellFormula(summary.getCell(SUMMARY_NET_ROW, 2).value)).toBe('SUM(B6:B11)')
+    expect(cellFormula(summary.getCell(SUMMARY_NET_ROW, 3).value)).toBe('SUM(C6:C11)')
+    expect(cellFormula(summary.getCell(SUMMARY_NET_ROW, 4).value)).toBe('SUM(D6:D11)')
+  })
+
+  it('handles loose Sale lines and multi-leg Stock Transfers under shifted Date-first columns', async () => {
+    const looseSale = stubTxn({
+      id: 'SA-C-4-23052026',
+      type: 'SA',
+      voided: false,
+      seq: 4,
+      saleMode: 'cash',
+      walkinName: 'Loose Buyer',
+      cashIn: 25_000,
+      total: 25_000,
+      lines: [
+        stubLine({
+          id: 501,
+          productName: 'Toor Dal Loose',
+          isLoose: true,
+          bagSizeG: null,
+          quintalRate: null,
+          perKgRate: 10_000,
+          qty: 2.5,
+          stockDelta: -2_500,
+          lineTotal: 25_000
+        })
+      ]
+    })
+    const multiLegTransfer = stubTxn({
+      id: 'ST-3-23052026',
+      type: 'ST',
+      voided: false,
+      seq: 3,
+      remarks: 'blend',
+      lines: [
+        stubLine({
+          id: 601,
+          side: 'source',
+          productName: 'Dal A',
+          qty: 1,
+          bagSizeG: 50_000,
+          quintalRate: null,
+          stockDelta: -50_000,
+          lineTotal: 0
+        }),
+        stubLine({
+          id: 602,
+          side: 'source',
+          productName: 'Dal B',
+          qty: 1,
+          bagSizeG: 30_000,
+          quintalRate: null,
+          stockDelta: -30_000,
+          lineTotal: 0
+        }),
+        stubLine({
+          id: 603,
+          side: 'target',
+          productName: 'Dal Blend 25kg',
+          qty: 3,
+          bagSizeG: 25_000,
+          quintalRate: null,
+          stockDelta: 75_000,
+          lineTotal: 0
+        })
+      ]
+    })
+
+    const wb = await loadWorkbook([looseSale, multiLegTransfer], [], [])
+    const sp = sheet(wb, 'Sales & Purchases')
+    const spRows = rowsText(sp, SALES_PURCHASES_HEADERS.length).filter((r) => r.some(Boolean))
+    const spCol = (h: (typeof SALES_PURCHASES_HEADERS)[number]): number =>
+      SALES_PURCHASES_HEADERS.indexOf(h)
+    expect(spRows[0][spCol('Date')]).toBe('23-05-2026')
+    expect(spRows[0][spCol('Bag size')]).toBe('Loose')
+    expect(spRows[0][spCol('Qty')]).toBe('2.50')
+    expect(spRows[0][spCol('Rate')]).toBe('100.00')
+    expect(spRows[0][spCol('Amount')]).toBe('250.00')
+
+    const st = sheet(wb, 'Stock Transfers')
+    const stRows = rowsText(st, STOCK_TRANSFERS_HEADERS.length).filter((r) => r.some(Boolean))
+    expect(stRows).toEqual([
+      ['23-05-2026', '3', 'Source', 'Dal A', '1.00', '50 kg', '50.00', 'blend'],
+      ['23-05-2026', '3', 'Source', 'Dal B', '1.00', '30 kg', '30.00', 'blend'],
+      ['23-05-2026', '3', 'Target', 'Dal Blend 25kg', '3.00', '25 kg', '75.00', 'blend']
+    ])
   })
 })

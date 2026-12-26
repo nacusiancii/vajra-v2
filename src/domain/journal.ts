@@ -2,7 +2,8 @@
  * Journal — day-scoped notes outside the transactional ledger (ADR-0011).
  *
  * Own table, own sequence, own Void+Successor Edit. Not a TxnType. Does not
- * feed Inventory, drawer, credit totals, print, or this slice's End of Day Report.
+ * feed Inventory, drawer, credit totals, or print; exported on the End of Day
+ * Report's Journals sheet (and Audit sheet when voided/cancelled).
  */
 
 import { z } from 'zod'
@@ -35,7 +36,7 @@ export interface CreateJournalInput {
   remarks: string | null
 }
 
-/** Day-list view model. Must not be passed to summariseDrawer / EOD / inventory. */
+/** Day-list view model. Must not be passed directly to summariseDrawer or inventory. */
 export type DayEntry =
   | { kind: 'txn'; createdAt: string; id: string; txn: Txn }
   | { kind: 'journal'; createdAt: string; id: string; journal: Journal }
@@ -66,6 +67,12 @@ export function txnsFromDayEntries(entries: DayEntry[]): Txn[] {
   return entries
     .filter((e): e is Extract<DayEntry, { kind: 'txn' }> => e.kind === 'txn')
     .map((e) => e.txn)
+}
+
+export function journalsFromDayEntries(entries: DayEntry[]): Journal[] {
+  return entries
+    .filter((e): e is Extract<DayEntry, { kind: 'journal' }> => e.kind === 'journal')
+    .map((e) => e.journal)
 }
 
 /** Trim + case-insensitive match against that selected Customer's English name. */

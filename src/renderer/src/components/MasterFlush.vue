@@ -14,11 +14,11 @@ import {
 import { showToast } from '@/lib/toast'
 import { userFacingError } from '@/lib/utils'
 import { previewMasterFlush, useMasterFlush } from '@/queries/master-import'
-import { useBusinessDayQuery } from '@/queries/operations'
+import { useTransactionsQuery } from '@/queries/transactions'
 
 const { master } = defineProps<{ master: Master }>()
 const emit = defineEmits<{ flushed: [] }>()
-const { data: day } = useBusinessDayQuery()
+const { data: transactions } = useTransactionsQuery()
 const flush = useMasterFlush()
 const busy = ref(false)
 const preview = shallowRef<MasterFlushPreview>()
@@ -26,7 +26,9 @@ const count = computed(() => preview.value?.targets.length ?? 0)
 const deletionLabel = computed(
   () => `${count.value} ${master.toLowerCase()}${count.value === 1 ? '' : 's'}`
 )
-const available = computed(() => day.value?.ledgerGeneration === 0)
+const available = computed(
+  () => transactions.value !== undefined && transactions.value.length === 0
+)
 
 async function review(): Promise<void> {
   busy.value = true
