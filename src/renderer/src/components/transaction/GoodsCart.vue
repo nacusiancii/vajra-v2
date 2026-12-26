@@ -45,7 +45,7 @@ const productOptions = computed<ComboboxOption[]>(() =>
   }))
 )
 
-/** Product comboboxes by row — used to open the picker after auto-adding a line. */
+/** Product comboboxes by row — used to focus the product entry on Add Line and after Customer pick. */
 const productComboRefs = ref<(Focusable | null)[]>([])
 /** Qty inputs by row — focused after a product is chosen. */
 const qtyInputRefs = ref<(Focusable | null)[]>([])
@@ -96,21 +96,28 @@ function rowMassG(line: CartLine): number {
   })
 }
 
+function focusProduct(index: number): void {
+  void nextTick(() => productComboRefs.value[index]?.focus())
+}
+
 function addLine(): void {
+  const index = lines.value.length
   lines.value = [...lines.value, emptyCartLine()]
+  focusProduct(index)
 }
 
 /**
- * Customer Master pick — ensure a first line exists, then open its product
- * picker only when that line is still empty (no Product). Leave focus alone if
+ * Customer Master pick — ensure a first line exists, then focus its product
+ * entry only when that line is still empty (no Product). Leave focus alone if
  * the first product line already has a Product. Does not reseed after remove.
  */
 function ensureLineAndFocusProduct(): void {
   if (lines.value.length === 0) {
     addLine()
+    return
   }
   if (lines.value[0]?.productId != null) return
-  void nextTick(() => productComboRefs.value[0]?.focus())
+  focusProduct(0)
 }
 
 function removeLine(index: number): void {
@@ -185,6 +192,7 @@ defineExpose({ ensureLineAndFocusProduct })
               :ref="(el) => setProductComboRef(index, el)"
               :model-value="line.productId"
               :options="productOptions"
+              open-on-input
               placeholder="Select product"
               search-placeholder="Type a product name…"
               empty-text="No product matches."

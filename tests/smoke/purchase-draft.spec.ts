@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { dismissAutoPicker, goHome, openManagement, seedProduct } from './helpers'
+import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
 
 /**
  * High-value Purchase Draft path: park unfinished Purchase, other work, resume, finish.
@@ -30,8 +30,7 @@ test('park Purchase Draft → other work → resume → finish; inventory waits 
   await page.getByTestId('purchase-walkin-name').fill('Parked Supplier')
   await page.getByTestId('purchase-walkin-place').fill('Ongole')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Urad Dal' }).click()
+  await pickCartProduct(page, 'Urad Dal')
   await page.getByTestId('cart-rate').fill('4800')
   await page.getByTestId('cart-qty').fill('2')
   await expect(page.getByTestId('purchase-total')).toContainText('4,800')

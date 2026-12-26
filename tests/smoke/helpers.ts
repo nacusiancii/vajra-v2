@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /**
  * Shared UI-driving helpers for the smoke suite.
@@ -108,6 +108,22 @@ export async function dismissAutoPicker(page: Page): Promise<void> {
   await expect(content).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(content).toHaveCount(0)
+}
+
+/**
+ * Pick a product in a Sale/Purchase cart line (GoodsCart uses `open-on-input`,
+ * so the product dropdown opens only after typing filter text).
+ */
+export async function pickCartProduct(
+  page: Page,
+  name: string,
+  input: Locator = page.getByTestId('cart-product').first()
+): Promise<void> {
+  await input.fill(name)
+  const popover = page.locator('[data-slot="popover-content"]')
+  await expect(popover).toHaveCount(1)
+  await popover.getByRole('option', { name }).first().click()
+  await expect(popover).toHaveCount(0)
 }
 
 /**

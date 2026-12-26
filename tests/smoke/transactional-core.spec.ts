@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { dismissAutoPicker, goHome, openManagement, seedProduct } from './helpers'
+import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
 
 /**
  * One narrative that exercises the whole transactional core end-to-end:
@@ -22,9 +22,15 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   await expect(page.getByTestId('purchase-page')).toHaveAttribute('data-mode', 'credit')
   await expect(page.getByTestId('purchase-mode')).toBeVisible()
   await dismissAutoPicker(page) // supplier CustomerSelect auto-opens
-  // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  // Cart opens with one blank goods row — product combobox stays closed until typed.
+  const purchaseProduct = page.getByTestId('cart-product')
+  await purchaseProduct.click()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
+  await purchaseProduct.fill('Toor')
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(1)
+  await purchaseProduct.fill('')
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
+  await pickCartProduct(page, 'Toor Dal')
   // After product pick, qty should be focused so the cashier can type immediately.
   await expect(page.getByTestId('cart-qty')).toBeFocused()
   await page.getByTestId('cart-rate').fill('6000')
@@ -49,8 +55,7 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   await page.getByTestId('sale-walkin-name').fill('Counter Customer')
   await page.getByTestId('sale-walkin-place').fill('Guntur')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   // Same product → qty handoff on Sale.
   await expect(page.getByTestId('cart-qty')).toBeFocused()
   await page.getByTestId('cart-rate').fill('6000')

@@ -19,11 +19,14 @@ const props = defineProps<{
   testId?: string
   /** Focus the input on mount so recommendations open immediately. */
   autoFocus?: boolean
+  /** Only open the dropdown after the user enters filter text (never render the full unfiltered list). */
+  openOnInput?: boolean
 }>()
 
 const model = defineModel<number | null>({ required: true })
 const open = ref(false)
 const query = ref('')
+const edited = ref(false)
 const highlight = ref(0)
 const inputRef = ref<{ $el?: HTMLElement } | HTMLElement | null>(null)
 const listRef = ref<HTMLElement | null>(null)
@@ -37,22 +40,39 @@ const inputPlaceholder = computed(
 const filtering = computed(() => {
   const q = query.value.trim()
   if (!q) return false
+  if (props.openOnInput) return edited.value
   if (selected.value && query.value === selected.value.label) return false
   return true
 })
 
 const filtered = computed(() => {
-  if (!filtering.value) return props.options
+  if (!filtering.value) return props.openOnInput ? [] : props.options
   const q = query.value.trim().toLowerCase()
   return props.options.filter(
     (o) => o.label.toLowerCase().includes(q) || (o.hint != null && o.hint.toLowerCase().includes(q))
   )
 })
 
+/**
+ * Options rendered inside PopoverContent. Frozen while `open` is false so Reka's
+ * close animation fades out the last shown list instead of flashing `emptyText`.
+ */
+const renderedOptions = ref<ComboboxOption[]>([])
+watch(
+  [open, filtered],
+  ([isOpen, list]) => {
+    if (isOpen) renderedOptions.value = list
+  },
+  { immediate: true }
+)
+
 watch(
   () => selected.value?.label ?? '',
   (label) => {
-    if (!open.value) query.value = label
+    if (!open.value) {
+      query.value = label
+      edited.value = false
+    }
   },
   { immediate: true }
 )
@@ -91,12 +111,14 @@ function cancelBlurTimer(): void {
 
 function syncQueryFromSelection(): void {
   query.value = selected.value?.label ?? ''
+  edited.value = false
 }
 
 function choose(value: number): void {
   cancelBlurTimer()
   model.value = value
   query.value = props.options.find((o) => o.value === value)?.label ?? ''
+  edited.value = false
   justPicked = true
   skipCloseAutoFocus = true
   open.value = false
@@ -118,6 +140,10 @@ function highlightSelected(): void {
 }
 
 function showRecommendations(): void {
+  if (props.openOnInput && !filtering.value) {
+    open.value = false
+    return
+  }
   if (!open.value) open.value = true
   highlightSelected()
 }
@@ -149,6 +175,7 @@ function onInput(value: string): void {
   justPicked = false
   cancelBlurTimer()
   query.value = value
+  edited.value = true
   if (value.trim() === '') model.value = null
   showRecommendations()
 }
@@ -183,6 +210,7 @@ function onKeydown(event: KeyboardEvent): void {
       showRecommendations()
       return
     }
+    if (filtered.value.length === 0) return
     const last = Math.max(filtered.value.length - 1, 0)
     highlight.value =
       event.key === 'ArrowDown'
@@ -253,11 +281,11 @@ defineExpose({
       @pointer-down-outside.prevent
     >
       <ul ref="listRef" role="listbox" class="max-h-[300px] overflow-y-auto">
-        <li v-if="filtered.length === 0" class="px-2 py-1.5 text-sm text-muted-foreground">
+        <li v-if="renderedOptions.length === 0" class="px-2 py-1.5 text-sm text-muted-foreground">
           {{ emptyText ?? 'No match.' }}
         </li>
         <li
-          v-for="(opt, index) in filtered"
+          v-for="(opt, index) in renderedOptions"
           :key="opt.value"
           role="option"
           :aria-selected="opt.value === model"

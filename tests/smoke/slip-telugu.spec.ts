@@ -7,6 +7,7 @@ import {
   findPrintedPdf,
   goHome,
   openManagement,
+  pickCartProduct,
   seedCustomer,
   seedProduct
 } from './helpers'
@@ -105,9 +106,10 @@ test('cash sale invoice shows bilingual customer and product names, mobile, comp
   await page.getByRole('option', { name: new RegExp(CUSTOMER_EN) }).click()
 
   await expect(page.getByTestId('cart-line')).toHaveCount(1)
-  // Operator catalog stays English.
-  await expect(page.getByRole('option', { name: PRODUCT_EN })).toBeVisible()
-  await page.getByRole('option', { name: PRODUCT_EN }).click()
+  // Operator catalog stays English; product combobox stays closed until typed.
+  await expect(page.getByTestId('cart-product')).toBeFocused()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
+  await pickCartProduct(page, PRODUCT_EN)
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('2')
 
@@ -162,14 +164,14 @@ test('walk-in cash sale invoice shows walk-in mobile, company name, and bilingua
   await page.getByTestId('sale-walkin-phone').fill('9988776655')
 
   // Fill 10 bilingual lines to confirm 10 × 21 cm upright PDF stays 1 page per copy (2 total).
-  const popover = page.locator('[data-slot="popover-content"]')
   for (let i = 0; i < 10; i++) {
     if (i > 0) await page.getByTestId('cart-add-line').click()
     const row = page.getByTestId('cart-line').nth(i)
-    await row.getByTestId('cart-product').click()
-    await expect(popover).toHaveCount(1)
-    await popover.getByRole('option', { name: i % 2 === 0 ? PRODUCT_EN : PRODUCT2_EN }).click()
-    await expect(popover).toHaveCount(0)
+    await pickCartProduct(
+      page,
+      i % 2 === 0 ? PRODUCT_EN : PRODUCT2_EN,
+      row.getByTestId('cart-product')
+    )
     await row.getByTestId('cart-rate').fill(i % 2 === 0 ? '6000' : '4000')
     await row.getByTestId('cart-qty').fill('1')
   }
@@ -223,14 +225,15 @@ test('credit sale voucher and quotation show bilingual names, company, business 
   await page.getByRole('option', { name: new RegExp(CUSTOMER_EN) }).click()
 
   await expect(page.getByTestId('cart-line')).toHaveCount(1)
-  await page.getByRole('option', { name: PRODUCT_EN }).click()
+  await expect(page.getByTestId('cart-product')).toBeFocused()
+  await pickCartProduct(page, PRODUCT_EN)
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('2')
 
   await page.getByTestId('cart-add-line').click()
   const secondRow = page.getByTestId('cart-line').nth(1)
-  await secondRow.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: PRODUCT2_EN }).click()
+  await expect(secondRow.getByTestId('cart-product')).toBeFocused()
+  await pickCartProduct(page, PRODUCT2_EN, secondRow.getByTestId('cart-product'))
   await secondRow.getByTestId('cart-rate').fill('4000')
   await secondRow.getByTestId('cart-qty').fill('3')
 
@@ -299,7 +302,8 @@ test('masters without Telugu show English alone with no dangling slash', async (
   await page.getByRole('option', { name: new RegExp(NO_TE_CUSTOMER) }).click()
 
   await expect(page.getByTestId('cart-line')).toHaveCount(1)
-  await page.getByRole('option', { name: NO_TE_PRODUCT }).click()
+  await expect(page.getByTestId('cart-product')).toBeFocused()
+  await pickCartProduct(page, NO_TE_PRODUCT)
   await page.getByTestId('cart-rate').fill('5000')
   await page.getByTestId('cart-qty').fill('1')
 

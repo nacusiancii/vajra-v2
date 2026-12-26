@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { dismissAutoPicker, goHome, openManagement, seedProduct } from './helpers'
+import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
 
 /**
  * End-to-end Loading Charge flow with weight breakpoints.
@@ -37,8 +37,7 @@ async function purchaseBulk(
   await page.getByTestId('open-credit-purchase').click()
   await dismissAutoPicker(page)
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: productName }).click()
+  await pickCartProduct(page, productName)
   await page.getByTestId('cart-rate').fill(rate)
   await page.getByTestId('cart-qty').fill(qty)
   await page.getByTestId('purchase-finish').click()
@@ -63,8 +62,7 @@ test('loading charge: settings → sale total → slip → cash drawer', async (
 
   await startWalkinSale(page, 'Loading Customer', 'Guntur')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   // Defaults to product Default Bag Size (50 kg)
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('2')
@@ -114,8 +112,7 @@ test('loading charge uses bag weight breakpoints, not bag-type table', async ({ 
 
   await startWalkinSale(page, 'Bag Split', 'Vijayawada')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   // Override to 25 kg bags: same 100kg goods, loading from 25kg band (₹7)
   await page.getByTestId('cart-bag').click()
   await page.getByRole('option', { name: '25 kg' }).click()
@@ -148,8 +145,7 @@ test('loading charge zero band until weight exceeds 10 kg', async ({ page }) => 
 
   await startWalkinSale(page, 'Zero Band', 'Guntur')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   // Loose 8 kg → ≤10 → ₹0 loading
   await page.getByTestId('cart-bag').click()
   await page.getByRole('option', { name: 'Loose' }).click()
@@ -180,8 +176,7 @@ test('edit keeps loading opt-in when stored charge is ₹0 (free band)', async (
 
   await startWalkinSale(page, 'Free Band Edit', 'Guntur')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   // Loose 8 kg → free band → ₹0 loading when opted in
   await page.getByTestId('cart-bag').click()
   await page.getByRole('option', { name: 'Loose' }).click()
@@ -207,9 +202,11 @@ test('edit keeps loading opt-in when stored charge is ₹0 (free band)', async (
 
   // Adding a 50 kg bag under opt-in must now charge loading (successor recomputes)
   await page.getByTestId('cart-add-line').click()
-  // Second line: product combobox — use last cart-product
-  await page.getByTestId('cart-product').last().click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  // Add Line moves focus straight to the new row's product input without opening the unfiltered list.
+  const secondProduct = page.getByTestId('cart-product').last()
+  await expect(secondProduct).toBeFocused()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
+  await pickCartProduct(page, 'Toor Dal', secondProduct)
   await page.getByTestId('cart-rate').last().fill('6000')
   await page.getByTestId('cart-qty').last().fill('1')
   // 50 kg bag → above → ₹8 loading
@@ -225,8 +222,7 @@ test('loose line: kg × price/kg total, stock delta, loading by total kg', async
 
   await startWalkinSale(page, 'Loose Customer', 'Guntur')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   await page.getByTestId('cart-bag').click()
   await page.getByRole('option', { name: 'Loose' }).click()
   // 15 kg × ₹60/kg = ₹900; loading ≤30 → ₹7

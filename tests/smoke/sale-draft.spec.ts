@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { dismissAutoPicker, goHome, openManagement, seedProduct } from './helpers'
+import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
 
 /**
  * High-value Draft path: park an unfinished Sale, do other work, resume, finish.
@@ -11,8 +11,7 @@ async function purchaseStock(page: Page): Promise<void> {
   await page.getByTestId('open-credit-purchase').click()
   await dismissAutoPicker(page)
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Moong Dal' }).click()
+  await pickCartProduct(page, 'Moong Dal')
   await page.getByTestId('cart-rate').fill('5000')
   await page.getByTestId('cart-qty').fill('4')
   await page.getByTestId('purchase-finish').click()
@@ -41,8 +40,7 @@ test('park Sale Draft → other work → resume → finish; inventory waits for 
   await page.getByTestId('sale-walkin-name').fill('Parked Customer')
   await page.getByTestId('sale-walkin-place').fill('Tenali')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Moong Dal' }).click()
+  await pickCartProduct(page, 'Moong Dal')
   await page.getByTestId('cart-rate').fill('5500')
   await page.getByTestId('cart-qty').fill('1')
   await expect(page.getByTestId('sale-total')).toContainText('2,750')
