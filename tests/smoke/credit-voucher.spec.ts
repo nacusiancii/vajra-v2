@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import jsQR from 'jsqr'
 import { test, expect } from './fixtures'
-import { goHome, seedCustomer, seedProduct } from './helpers'
+import { assertPdfGeometry, findPrintedPdf, goHome, seedCustomer, seedProduct } from './helpers'
 
 /**
  * Credit Sale finish shows the Credit Voucher; "Print & finish" saves it as a
@@ -116,8 +116,8 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   await page.getByTestId('credit-finish-done').click()
   await expect(page.getByTestId('toast')).toContainText('Saved 2 PDFs to')
   const printDir = (await electronApp.evaluate(() => process.env.VAJRA_PRINT_DIR)) as string
-  expect(pdfPageCount(path.join(printDir, `${txnId}_voucher.pdf`))).toBe(2)
-  expect(pdfPageCount(path.join(printDir, `${txnId}_quotation.pdf`))).toBe(2)
+  assertPdfGeometry(findPrintedPdf(printDir, '_voucher.pdf'), 2, 'landscape')
+  assertPdfGeometry(findPrintedPdf(printDir, '_quotation.pdf'), 2, 'upright')
 
   // Done returns Home; open ledger for the one credit Sale.
   await expect(page.getByTestId('home-page')).toBeVisible()
@@ -127,13 +127,6 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
     .click()
   await expect(page.getByTestId('txn-row')).toHaveCount(1)
 })
-
-/** Page count of a saved PDF. */
-function pdfPageCount(pdfPath: string): number {
-  const pdf = fs.readFileSync(pdfPath, 'latin1')
-  expect(pdf.startsWith('%PDF')).toBe(true)
-  return pdf.match(/\/Type\s*\/Page\b/g)?.length ?? 0
-}
 
 /**
  * Decode the voucher QR as drawn: read the SVG's module squares (`Mx yh1v1h-1z`),

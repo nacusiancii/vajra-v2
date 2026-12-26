@@ -10,7 +10,7 @@ We chose this narrow print surface because the goods-moving moments (Sale, Credi
 
 #### Consequences
 
-- Telugu-first rendering with English fallback (ADR-0003) applies to both the Sale Invoice and the Credit Voucher for customer name, place, and product line names. Missing Telugu does not leave a blank handwriting gap.
+- Bilingual English + Telugu rendering for customer and product names (with English fallback when Telugu is missing) and Telugu-first place (ADR-0003) apply to both the Sale Invoice and the Credit Voucher. Missing Telugu does not leave a dangling slash or blank handwriting gap.
 - Printerless Mode and the per-transaction skip prompt must both display the transaction ID, since the cashier may need to handwrite it on a manual copy and the shopkeeper will reconcile by these IDs.
 - Adding a new transaction type later (or deciding Purchases should print after all) means updating this ADR — the current catalog is intentionally closed, not a default-on shape.
 - Journals do not print (ADR-0011).
