@@ -110,8 +110,8 @@ watch(
     </div>
 
     <p class="text-sm text-muted-foreground">
-      Journals are notes for today. They do not change cash or credit totals, are not on this End of
-      Day Report, and are wiped at Rollover.
+      Journals are notes for today. They do not change cash or credit totals, are exported on the
+      End of Day Report, and are wiped at Rollover.
     </p>
 
     <div class="grid gap-2">

@@ -34,8 +34,8 @@ const JOURNAL_SELECT = `
 
 /**
  * Day-scoped Journal store outside `txn` / `txn_line` (ADR-0011).
- * Writes do not bump `ledger_generation`. Edit is Void+Successor; Cancel voids
- * the live tip without a successor.
+ * Writes bump `ledger_generation` so Rollover requires a fresh End of Day Report
+ * export. Edit is Void+Successor; Cancel voids the live tip without a successor.
  */
 export class JournalRepo {
   constructor(private db: Database) {}
@@ -90,6 +90,10 @@ export class JournalRepo {
           credit?.customerId ?? null,
           parsed.remarks
         )
+      // Journals are included on the End of Day Report — invalidate any prior export watermark.
+      this.db
+        .prepare(`UPDATE business_day SET ledger_generation = ledger_generation + 1 WHERE id = ?`)
+        .run(dayId)
       return Number(result.lastInsertRowid)
     })
     const created = this.get(insert())
@@ -115,7 +119,15 @@ export class JournalRepo {
     const original = this.get(id)
     if (!original) throw new Error('Journal not found')
     if (original.voided) throw new Error('Already-voided Journals cannot be cancelled')
-    this.db.prepare(`UPDATE journal SET voided = 1, successor_id = NULL WHERE id = ?`).run(id)
+    const dayId = this.currentDayId()
+    const tx = this.db.transaction(() => {
+      this.db.prepare(`UPDATE journal SET voided = 1, successor_id = NULL WHERE id = ?`).run(id)
+      // Journals are included on the End of Day Report — invalidate any prior export watermark.
+      this.db
+        .prepare(`UPDATE business_day SET ledger_generation = ledger_generation + 1 WHERE id = ?`)
+        .run(dayId)
+    })
+    tx()
   }
 
   private nextSeq(dayId: number): number {

@@ -1,11 +1,15 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
 import { goHome, openManagement, seedCustomer } from './helpers'
+import ExcelJS from 'exceljs'
+import fs from 'node:fs'
+import path from 'node:path'
 
 /**
- * Journal is a day-scoped side-record: enter via hash (no Home button in this PR),
- * list on Transactions & Records, void-chain Edit / cancel, wipe at Rollover.
- * Isolation: drawer, inventory, and ledger_generation must not move.
+ * Journal is a day-scoped side-record: enter via hash or Home, list on
+ * Transactions & Records, void-chain Edit / cancel, export on EOD Report
+ * (Journals & Audit sheets), bump ledger_generation to gate Rollover, wipe at
+ * Rollover. Financial isolation: drawer, inventory, and Summary must not move.
  */
 
 async function openJournal(page: Page): Promise<void> {
@@ -30,6 +34,40 @@ async function deleteCustomerFromMaster(page: Page, name: string): Promise<void>
   await row.getByTestId('delete-customer-btn').click()
   await expect(page.getByText('0 customers')).toBeVisible()
   await expect(page.getByText('No customers yet')).toBeVisible()
+}
+
+function clearEodExports(dir: string): void {
+  if (!fs.existsSync(dir)) return
+  for (const name of fs.readdirSync(dir)) {
+    if (/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_eod_report\.xlsx$/.test(name)) {
+      fs.unlinkSync(path.join(dir, name))
+    }
+  }
+}
+
+function findEodXlsx(dir: string): string | null {
+  if (!fs.existsSync(dir)) return null
+  for (const name of fs.readdirSync(dir)) {
+    if (!/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_eod_report\.xlsx$/.test(name)) continue
+    const full = path.join(dir, name)
+    try {
+      if (fs.statSync(full).size > 0) return full
+    } catch {
+      // File may still be mid-write.
+    }
+  }
+  return null
+}
+
+async function exportAndReadWorkbook(page: Page, exportDir: string): Promise<ExcelJS.Workbook> {
+  clearEodExports(exportDir)
+  await page.getByTestId('eod-export').click()
+  await expect(page.getByTestId('rollover-approve-open')).toBeEnabled({ timeout: 15_000 })
+  await expect.poll(() => findEodXlsx(exportDir), { timeout: 15_000 }).not.toBeNull()
+  const filePath = findEodXlsx(exportDir)
+  const wb = new ExcelJS.Workbook()
+  await wb.xlsx.readFile(filePath as string)
+  return wb
 }
 
 test('records a Journal on Transactions & Records without touching the ledger', async ({
@@ -65,20 +103,41 @@ test('records a Journal on Transactions & Records without touching the ledger', 
   await expect(page.getByTestId('inventory-page')).toBeVisible()
   await expect(page.getByText('No products in the catalog yet.')).toBeVisible()
   await expect(page.getByTestId('inventory-row')).toHaveCount(0)
+
+  // Journals bump ledger_generation for EOD export, but Master Flush stays enabled before the first transaction.
+  await goHome(page)
+  await openManagement(page, 'Customer Master')
+  await expect(page.getByRole('button', { name: 'Flush' })).toBeEnabled()
 })
 
-test('Journal writes leave Approve enabled; void-chain is live-tip only', async ({ page }) => {
+test('Journal writes lock Rollover until re-exported and appear on EOD Report; void-chain is live-tip only', async ({
+  page,
+  electronApp
+}) => {
   test.setTimeout(60_000)
+
+  const exportDir = (await electronApp.evaluate(() => process.env.VAJRA_EOD_EXPORT_DIR)) as string
+  expect(exportDir, 'smoke fixture must set VAJRA_EOD_EXPORT_DIR').toBeTruthy()
 
   await openManagement(page, 'Rollover')
   await expect(page.getByTestId('rollover-page')).toBeVisible()
-  await page.getByTestId('eod-export').click()
-  await expect(page.getByTestId('rollover-approve-open')).toBeEnabled({ timeout: 15_000 })
+  await exportAndReadWorkbook(page, exportDir)
 
+  // Creating a Journal bumps ledger_generation → Rollover Approve locks until re-exported.
   await recordJournal(page, 'Ravi', '100')
   await openManagement(page, 'Rollover')
-  await expect(page.getByTestId('rollover-approve-open')).toBeEnabled()
+  await expect(page.getByTestId('rollover-approve-open')).toBeDisabled()
 
+  // Re-export unlocks Rollover and includes the live Journal on the Journals sheet.
+  const wbAfterCreate = await exportAndReadWorkbook(page, exportDir)
+  const jSheet1 = wbAfterCreate.getWorksheet('Journals')
+  expect(jSheet1).toBeDefined()
+  expect(jSheet1!.getCell(4, 2).value).toBe('J-1')
+  expect(jSheet1!.getCell(4, 3).value).toBe('Ravi')
+  expect(jSheet1!.getCell(4, 4).value).toBe(100)
+  expect(jSheet1!.getCell(5, 2).value).toBe('Journals total')
+
+  // Editing the Journal locks Rollover again and creates J-1.1.
   await goHome(page)
   await openManagement(page, 'Transactions')
   await page.getByTestId('journal-edit').click()
@@ -108,8 +167,17 @@ test('Journal writes leave Approve enabled; void-chain is live-tip only', async 
 
   await goHome(page)
   await openManagement(page, 'Rollover')
-  await expect(page.getByTestId('rollover-approve-open')).toBeEnabled()
+  await expect(page.getByTestId('rollover-approve-open')).toBeDisabled()
+  const wbAfterEdit = await exportAndReadWorkbook(page, exportDir)
+  const jSheet2 = wbAfterEdit.getWorksheet('Journals')!
+  expect(jSheet2.getCell(4, 2).value).toBe('J-1.1')
+  expect(jSheet2.getCell(4, 3).value).toBe('Kumar')
+  expect(jSheet2.getCell(4, 4).value).toBe(200)
+  const audit2 = wbAfterEdit.getWorksheet('Audit')!
+  expect(audit2.getCell(2, 2).value).toBe('J-1')
+  expect(audit2.getCell(2, 5).value).toBe('J-1.1')
 
+  // Cancelling the live Journal locks Rollover again; drawer stays ₹0.00.
   await goHome(page)
   await openManagement(page, 'Transactions')
   await page.getByTestId('journal-delete').click()
@@ -126,7 +194,13 @@ test('Journal writes leave Approve enabled; void-chain is live-tip only', async 
 
   await goHome(page)
   await openManagement(page, 'Rollover')
-  await expect(page.getByTestId('rollover-approve-open')).toBeEnabled()
+  await expect(page.getByTestId('rollover-approve-open')).toBeDisabled()
+  const wbAfterCancel = await exportAndReadWorkbook(page, exportDir)
+  const jSheet3 = wbAfterCancel.getWorksheet('Journals')!
+  expect(jSheet3.rowCount).toBe(3)
+  const audit3 = wbAfterCancel.getWorksheet('Audit')!
+  expect(audit3.getCell(3, 2).value).toBe('J-1.1')
+  expect(audit3.getCell(3, 5).value).toBe('cancelled')
 })
 
 test('Rollover hides the date editor, names Journals, and wipes them', async ({ page }) => {
@@ -144,8 +218,9 @@ test('Rollover hides the date editor, names Journals, and wipes them', async ({ 
   const confirm = page.getByTestId('rollover-confirm')
   await expect(confirm).toBeVisible()
   await expect(confirm).toContainText('Journals')
+  await expect(confirm).toContainText('End of Day Report')
+  await expect(confirm).not.toContainText('not on this End of Day Report')
   await expect(confirm).not.toContainText('All 0')
-  await expect(confirm).toContainText('not on this End of Day Report')
 
   await page.getByTestId('rollover-approve-confirm').click()
   await expect(page.getByTestId('home-page')).toBeVisible()

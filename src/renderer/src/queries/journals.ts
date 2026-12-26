@@ -8,7 +8,8 @@ import {
 import type { CreateJournalInput, DayEntry, Journal } from '@domain/journal'
 
 const KEYS = {
-  dayEntries: ['dayEntries'] as const
+  dayEntries: ['dayEntries'] as const,
+  businessDay: ['businessDay'] as const
 }
 
 /** One-shot read for edit prefill. */
@@ -23,9 +24,13 @@ export function useDayEntriesQuery(): UseQueryReturnType<DayEntry[], Error> {
   })
 }
 
-/** Journal writes are notes — invalidate the day-list only, never inventory. */
-function invalidateDayEntries(qc: ReturnType<typeof useQueryClient>): void {
+/**
+ * Journal writes stay off inventory/drawer, but invalidate the day-list and the
+ * Business Day export gate (`ledgerGeneration`) so Rollover updates immediately.
+ */
+function invalidateAfterJournalWrite(qc: ReturnType<typeof useQueryClient>): void {
   void qc.invalidateQueries({ queryKey: KEYS.dayEntries })
+  void qc.invalidateQueries({ queryKey: KEYS.businessDay })
 }
 
 export function useCreateJournal(): UseMutationReturnType<
@@ -37,7 +42,7 @@ export function useCreateJournal(): UseMutationReturnType<
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: CreateJournalInput) => window.api.createJournal(input),
-    onSuccess: () => invalidateDayEntries(qc)
+    onSuccess: () => invalidateAfterJournalWrite(qc)
   })
 }
 
@@ -51,7 +56,7 @@ export function useEditJournal(): UseMutationReturnType<
   return useMutation({
     mutationFn: ({ id, input }: { id: number; input: CreateJournalInput }) =>
       window.api.editJournal(id, input),
-    onSuccess: () => invalidateDayEntries(qc)
+    onSuccess: () => invalidateAfterJournalWrite(qc)
   })
 }
 
@@ -59,6 +64,6 @@ export function useCancelJournal(): UseMutationReturnType<void, Error, number, u
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => window.api.cancelJournal(id),
-    onSuccess: () => invalidateDayEntries(qc)
+    onSuccess: () => invalidateAfterJournalWrite(qc)
   })
 }

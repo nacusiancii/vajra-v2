@@ -1,32 +1,35 @@
 /**
  * Pure End of Day Report builder — multi-sheet `.xlsx` via ExcelJS (ADR-0006).
  *
- * The first two sheets follow the shop's own paper day book:
- * - **Sales & Purchases** — grouped Credit Sale, Cash Sale, Cash Purchase, Credit
- *   Purchase. One row per product; then one Total row per order that carries the
- *   order-level columns (Discount, Additional charges, Total, Cash, UPI, Remarks).
- *   Every rupee sits on exactly one row, so a column SUM never double-counts.
- *   Loading goes on the product rows when the per-bag rule reproduces the stored
- *   total; otherwise the whole amount sits on the order's Total row.
- * - **Receipts & Payments** — grouped Receipt, Income, Expense, Payment.
- * Each group ends with a subtotal row of live `SUM` formulas.
+ * Sheet order (fixed schema pinned by unit tests):
+ * 1. **Sales & Purchases** — paper day book grouped Credit Sale, Cash Sale, Cash
+ *    Purchase, Credit Purchase. One row per product; then one Total row per order
+ *    carrying order-level columns (Discount, Additional charges, Total, Cash, UPI,
+ *    Remarks). Every rupee sits on exactly one row so column SUMs never double-count.
+ * 2. **Receipts & Payments** — grouped Receipt, Income, Expense, Payment.
+ * 3. **Journals** — live day-scoped Journal notes (ADR-0011) with live Debit/Credit SUMs.
+ * 4. **Stock Transfers** — live Stock Transfers, one row per source/target leg.
+ * 5. **Inventory** — active products (all-zero rows excluded), Diff = Closing − Physical.
+ * 6. **Summary** — Type × (Cash, UPI, Credit) matrix with signed inflows/outflows and
+ *    live Net SUM formulas.
+ * 7. **Audit** — voided transactions and voided/cancelled Journals with successor links.
  *
- * Inputs stay in domain units (money = integer paise; stock = grams). Cells show
- * rupees (`0.00`) and default-bag units (Inventory).
- *
- * Other live formulas: Summary Cash net / UPI net; Inventory Diff = Closing − Physical.
+ * Every tabular sheet starts with `Date` (`dd-mm-yyyy`) in Column A so rows across
+ * sheets can be combined easily. Inputs stay in domain units (money = integer paise;
+ * stock = grams). Cells show rupees (`0.00` / `+0.00;-0.00;0.00`) and default-bag
+ * units (Inventory).
  */
 
 import ExcelJS from 'exceljs'
 import {
   displayTxnSerial,
-  summariseDrawer,
   TXN_TYPE_LABELS,
   type BusinessDay,
   type InventoryRow,
   type Txn,
   type TxnLine
 } from '@domain/transaction'
+import { displayJournalSerial, type Journal } from '@domain/journal'
 import type { Customer } from '@domain/types'
 import { gToKg, paiseToRupees, stockGToDefaultBags } from '@domain/units'
 
@@ -34,19 +37,24 @@ import { gToKg, paiseToRupees, stockGToDefaultBags } from '@domain/units'
 export const EOD_SHEET_NAMES = [
   'Sales & Purchases',
   'Receipts & Payments',
+  'Journals',
+  'Stock Transfers',
   'Inventory',
   'Summary',
   'Audit'
 ] as const
 export type EodSheetName = (typeof EOD_SHEET_NAMES)[number]
 
-/** Lookups the paper sheets need beyond the ledger itself. */
+/** Lookups and side-records the End of Day Report needs beyond the transactional ledger. */
 export interface EodReportContext {
   /** Customer Master — place and phone for customer-bound rows. */
   customers?: Customer[]
+  /** Day-scoped Journals for the open Business Day (ADR-0011). */
+  journals?: Journal[]
 }
 
 const MONEY_FMT = '0.00'
+const SIGNED_MONEY_FMT = '+0.00;-0.00;0.00'
 const QTY_FMT = '0.00'
 
 const HEADER_FILL: ExcelJS.Fill = {
@@ -106,161 +114,267 @@ function moneyCell(cell: ExcelJS.Cell, paise: number): void {
   cell.alignment = { horizontal: 'right' }
 }
 
-function qtyCell(cell: ExcelJS.Cell, bags: number): void {
-  cell.value = bags
+function signedMoneyCell(cell: ExcelJS.Cell, paise: number, sign: 1 | -1): void {
+  // Avoid -0 when paise is 0.
+  cell.value = paise === 0 ? 0 : sign * rupees(paise)
+  cell.numFmt = SIGNED_MONEY_FMT
+  cell.alignment = { horizontal: 'right' }
+}
+
+function qtyCell(cell: ExcelJS.Cell, qty: number): void {
+  cell.value = qty
   cell.numFmt = QTY_FMT
   cell.alignment = { horizontal: 'right' }
 }
 
 /**
- * Summary drawer layout (column B amounts). Row numbers are part of the formula
+ * Summary matrix layout (columns A..D). Row numbers are part of the formula
  * contract pinned by unit tests — do not renumber without updating tests + ADR.
  *
- *   6 Cash in (static)    7 Cash out (static)    8 Cash net (=B6-B7)
- *   9 UPI in (static)    10 UPI out (static)    11 UPI net (=B9-B10)
- *  12 Credit Sales (static)  13 Credit Purchases (static)
+ *   5  Type       | Cash           | UPI            | Credit
+ *   6  Sales      | +cashIn        | +upiIn         | +creditAmount
+ *   7  Purchases  | -cashOut       | -upiOut        | -creditAmount
+ *   8  Receipts   | +cashIn        | +upiIn         | (blank)
+ *   9  Payments   | -cashOut       | -upiOut        | (blank)
+ *  10  Income     | +cashIn        | +upiIn         | (blank)
+ *  11  Expenses   | -cashOut       | -upiOut        | (blank)
+ *  12  Net        | =SUM(B6:B11)   | =SUM(C6:C11)   | =SUM(D6:D11)
  */
-const SUMMARY_HEADER_ROW = 5
-const SUMMARY_CASH_IN_ROW = 6
-const SUMMARY_CASH_OUT_ROW = 7
-const SUMMARY_CASH_NET_ROW = 8
-const SUMMARY_UPI_IN_ROW = 9
-const SUMMARY_UPI_OUT_ROW = 10
-const SUMMARY_UPI_NET_ROW = 11
-const SUMMARY_CREDIT_SALES_ROW = 12
-const SUMMARY_CREDIT_PURCHASES_ROW = 13
+export const SUMMARY_HEADERS = ['Type', 'Cash', 'UPI', 'Credit'] as const
+export const SUMMARY_HEADER_ROW = 5
+export const SUMMARY_FIRST_DATA_ROW = 6
+export const SUMMARY_LAST_DATA_ROW = 11
+export const SUMMARY_NET_ROW = 12
+
+interface SummaryBucket {
+  cash: number
+  upi: number
+  credit: number
+}
 
 function buildSummarySheet(wb: ExcelJS.Workbook, day: BusinessDay, txns: Txn[]): void {
   const ws = wb.addWorksheet('Summary')
-  const drawer = summariseDrawer(txns)
+  const cols = SUMMARY_HEADERS.length
 
   ws.getCell('A1').value = 'Vajra — End of Day Report'
   ws.getCell('A1').font = { bold: true, size: 14 }
-  ws.mergeCells('A1:B1')
+  ws.mergeCells(1, 1, 1, cols)
 
   ws.getCell('A2').value = 'Business Day'
   ws.getCell('B2').value = day.startDate
   ws.getCell('A3').value = 'Generated'
   ws.getCell('B3').value =
-    'For reconciliation — in/out and credit totals from Vajra; Cash net and UPI net are Excel formulas on this sheet.'
+    'For reconciliation — inflows positive, outflows negative; Net row cells are Excel SUM formulas on this sheet.'
 
-  ws.getCell(SUMMARY_HEADER_ROW, 1).value = 'Item'
-  ws.getCell(SUMMARY_HEADER_ROW, 2).value = 'Amount (₹)'
-  styleHeaderRow(ws.getRow(SUMMARY_HEADER_ROW), 2)
+  const headerRow = ws.getRow(SUMMARY_HEADER_ROW)
+  SUMMARY_HEADERS.forEach((h, i) => {
+    headerRow.getCell(i + 1).value = h
+  })
+  styleHeaderRow(headerRow, cols)
 
-  const staticRows: [number, string, number][] = [
-    [SUMMARY_CASH_IN_ROW, 'Cash in', drawer.cashIn],
-    [SUMMARY_CASH_OUT_ROW, 'Cash out', drawer.cashOut],
-    [SUMMARY_UPI_IN_ROW, 'UPI in', drawer.upiIn],
-    [SUMMARY_UPI_OUT_ROW, 'UPI out', drawer.upiOut],
-    [SUMMARY_CREDIT_SALES_ROW, 'Credit Sales', drawer.creditSales],
-    [SUMMARY_CREDIT_PURCHASES_ROW, 'Credit Purchases', drawer.creditPurchases]
+  const buckets: Record<'SA' | 'PU' | 'RE' | 'PA' | 'IN' | 'EX', SummaryBucket> = {
+    SA: { cash: 0, upi: 0, credit: 0 },
+    PU: { cash: 0, upi: 0, credit: 0 },
+    RE: { cash: 0, upi: 0, credit: 0 },
+    PA: { cash: 0, upi: 0, credit: 0 },
+    IN: { cash: 0, upi: 0, credit: 0 },
+    EX: { cash: 0, upi: 0, credit: 0 }
+  }
+  for (const t of txns) {
+    if (t.voided) continue
+    if (t.type === 'SA') {
+      buckets.SA.cash += t.cashIn
+      buckets.SA.upi += t.upiIn
+      buckets.SA.credit += t.creditAmount
+    } else if (t.type === 'PU') {
+      buckets.PU.cash += t.cashOut
+      buckets.PU.upi += t.upiOut
+      buckets.PU.credit += t.creditAmount
+    } else if (t.type === 'RE') {
+      buckets.RE.cash += t.cashIn
+      buckets.RE.upi += t.upiIn
+    } else if (t.type === 'PA') {
+      buckets.PA.cash += t.cashOut
+      buckets.PA.upi += t.upiOut
+    } else if (t.type === 'IN') {
+      buckets.IN.cash += t.cashIn
+      buckets.IN.upi += t.upiIn
+    } else if (t.type === 'EX') {
+      buckets.EX.cash += t.cashOut
+      buckets.EX.upi += t.upiOut
+    }
+  }
+
+  const matrixRows: Array<{
+    label: string
+    bucket: SummaryBucket
+    sign: 1 | -1
+    hasCredit: boolean
+  }> = [
+    { label: 'Sales', bucket: buckets.SA, sign: 1, hasCredit: true },
+    { label: 'Purchases', bucket: buckets.PU, sign: -1, hasCredit: true },
+    { label: 'Receipts', bucket: buckets.RE, sign: 1, hasCredit: false },
+    { label: 'Payments', bucket: buckets.PA, sign: -1, hasCredit: false },
+    { label: 'Income', bucket: buckets.IN, sign: 1, hasCredit: false },
+    { label: 'Expenses', bucket: buckets.EX, sign: -1, hasCredit: false }
   ]
-  for (const [r, label, paise] of staticRows) {
-    ws.getCell(r, 1).value = label
-    moneyCell(ws.getCell(r, 2), paise)
-    applyLightBorders(ws.getRow(r), 2)
-  }
 
-  // Same-sheet nets — update when shopkeeper edits in/out cells in Excel.
-  ws.getCell(SUMMARY_CASH_NET_ROW, 1).value = 'Cash net'
-  const cashNetCell = ws.getCell(SUMMARY_CASH_NET_ROW, 2)
-  cashNetCell.value = {
-    formula: `B${SUMMARY_CASH_IN_ROW}-B${SUMMARY_CASH_OUT_ROW}`
-  }
-  cashNetCell.numFmt = MONEY_FMT
-  cashNetCell.alignment = { horizontal: 'right' }
-  applyLightBorders(ws.getRow(SUMMARY_CASH_NET_ROW), 2)
+  matrixRows.forEach((spec, idx) => {
+    const r = SUMMARY_FIRST_DATA_ROW + idx
+    const row = ws.getRow(r)
+    row.getCell(1).value = spec.label
+    signedMoneyCell(row.getCell(2), spec.bucket.cash, spec.sign)
+    signedMoneyCell(row.getCell(3), spec.bucket.upi, spec.sign)
+    if (spec.hasCredit) {
+      signedMoneyCell(row.getCell(4), spec.bucket.credit, spec.sign)
+    } else {
+      row.getCell(4).value = null
+    }
+    applyLightBorders(row, cols)
+  })
 
-  ws.getCell(SUMMARY_UPI_NET_ROW, 1).value = 'UPI net'
-  const upiNetCell = ws.getCell(SUMMARY_UPI_NET_ROW, 2)
-  upiNetCell.value = {
-    formula: `B${SUMMARY_UPI_IN_ROW}-B${SUMMARY_UPI_OUT_ROW}`
+  const netRow = ws.getRow(SUMMARY_NET_ROW)
+  netRow.getCell(1).value = 'Net'
+  for (const colIdx of [2, 3, 4]) {
+    const letter = ws.getColumn(colIdx).letter
+    const cell = netRow.getCell(colIdx)
+    cell.value = {
+      formula: `SUM(${letter}${SUMMARY_FIRST_DATA_ROW}:${letter}${SUMMARY_LAST_DATA_ROW})`
+    }
+    cell.numFmt = SIGNED_MONEY_FMT
+    cell.alignment = { horizontal: 'right' }
   }
-  upiNetCell.numFmt = MONEY_FMT
-  upiNetCell.alignment = { horizontal: 'right' }
-  applyLightBorders(ws.getRow(SUMMARY_UPI_NET_ROW), 2)
+  netRow.font = { bold: true }
+  fillRow(netRow, cols, SUBTOTAL_FILL)
+  applyLightBorders(netRow, cols)
 
-  setColWidths(ws, [22, 16])
+  setColWidths(ws, [18, 16, 16, 16])
 }
 
-function buildInventorySheet(wb: ExcelJS.Workbook, inventory: InventoryRow[]): void {
+/** Column contract (pinned by unit tests), A..J. */
+export const INVENTORY_HEADERS = [
+  'Date',
+  'Group',
+  'Product',
+  'Opening',
+  'Purchased',
+  'Sold',
+  'Transfer',
+  'Closing',
+  'Physical',
+  'Diff'
+] as const
+
+function hasInventoryActivity(row: InventoryRow): boolean {
+  return (
+    row.opening !== 0 ||
+    row.purchased !== 0 ||
+    row.sold !== 0 ||
+    row.transferIn !== 0 ||
+    row.transferOut !== 0 ||
+    row.closing !== 0
+  )
+}
+
+function buildInventorySheet(
+  wb: ExcelJS.Workbook,
+  day: BusinessDay,
+  inventory: InventoryRow[]
+): void {
   const ws = wb.addWorksheet('Inventory')
+  const cols = INVENTORY_HEADERS.length
+  const dateStr = paperDate(day.startDate)
   // Row 1: unit note (not frozen as the only header — freeze includes data header at row 2)
   ws.getCell('A1').value =
     'Quantities are default-bag units (grams ÷ product Default Bag Size), same as the cashier Inventory view. Physical is blank for the shopkeeper to fill during reconciliation.'
   ws.getCell('A1').font = { italic: true, color: { argb: 'FF666666' }, size: 10 }
-  ws.mergeCells('A1:I1')
+  ws.mergeCells(1, 1, 1, cols)
 
-  const headers = [
-    'Group',
-    'Product',
-    'Opening',
-    'Purchased',
-    'Sold',
-    'Transfer',
-    'Closing',
-    'Physical',
-    'Diff'
-  ]
   const headerRowIdx = 2
   const headerRow = ws.getRow(headerRowIdx)
-  headers.forEach((h, i) => {
+  INVENTORY_HEADERS.forEach((h, i) => {
     headerRow.getCell(i + 1).value = h
   })
-  styleHeaderRow(headerRow, headers.length)
+  styleHeaderRow(headerRow, cols)
   ws.views = [{ state: 'frozen', ySplit: headerRowIdx }]
 
-  inventory.forEach((row, i) => {
+  const activeInventory = inventory.filter(hasInventoryActivity)
+  activeInventory.forEach((row, i) => {
     const r = headerRowIdx + 1 + i
     const excelRow = ws.getRow(r)
-    excelRow.getCell(1).value = row.productGroupName
-    excelRow.getCell(2).value = row.productName
-    qtyCell(excelRow.getCell(3), bagQty(row.opening, row.defaultBagSizeG))
-    qtyCell(excelRow.getCell(4), bagQty(row.purchased, row.defaultBagSizeG))
-    qtyCell(excelRow.getCell(5), bagQty(row.sold, row.defaultBagSizeG))
-    qtyCell(excelRow.getCell(6), bagQty(row.transferIn - row.transferOut, row.defaultBagSizeG))
-    qtyCell(excelRow.getCell(7), bagQty(row.closing, row.defaultBagSizeG))
+    excelRow.getCell(1).value = dateStr
+    excelRow.getCell(2).value = row.productGroupName
+    excelRow.getCell(3).value = row.productName
+    qtyCell(excelRow.getCell(4), bagQty(row.opening, row.defaultBagSizeG))
+    qtyCell(excelRow.getCell(5), bagQty(row.purchased, row.defaultBagSizeG))
+    qtyCell(excelRow.getCell(6), bagQty(row.sold, row.defaultBagSizeG))
+    qtyCell(excelRow.getCell(7), bagQty(row.transferIn - row.transferOut, row.defaultBagSizeG))
+    qtyCell(excelRow.getCell(8), bagQty(row.closing, row.defaultBagSizeG))
     // Physical — empty for shopkeeper
-    excelRow.getCell(8).value = null
-    excelRow.getCell(8).numFmt = QTY_FMT
-    excelRow.getCell(8).alignment = { horizontal: 'right' }
-    // Diff = Closing − Physical (updates when Physical is filled)
-    excelRow.getCell(9).value = { formula: `G${r}-H${r}` }
+    excelRow.getCell(9).value = null
     excelRow.getCell(9).numFmt = QTY_FMT
     excelRow.getCell(9).alignment = { horizontal: 'right' }
-    applyLightBorders(excelRow, headers.length)
+    // Diff = Closing − Physical (updates when Physical is filled)
+    excelRow.getCell(10).value = { formula: `H${r}-I${r}` }
+    excelRow.getCell(10).numFmt = QTY_FMT
+    excelRow.getCell(10).alignment = { horizontal: 'right' }
+    applyLightBorders(excelRow, cols)
   })
 
-  setColWidths(ws, [16, 22, 12, 12, 12, 12, 12, 12, 12])
+  setColWidths(ws, [12, 16, 22, 12, 12, 12, 12, 12, 12, 12])
 }
 
-function buildAuditSheet(wb: ExcelJS.Workbook, txns: Txn[]): void {
-  const ws = wb.addWorksheet('Audit')
-  const voided = txns.filter((t) => t.voided)
+/** Column contract (pinned by unit tests), A..E. */
+export const AUDIT_HEADERS = ['Date', 'id', 'display serial/type', 'total', 'successorId'] as const
 
-  const headers = ['id', 'display serial/type', 'total', 'successorId']
+function buildAuditSheet(
+  wb: ExcelJS.Workbook,
+  day: BusinessDay,
+  txns: Txn[],
+  journals: Journal[]
+): void {
+  const ws = wb.addWorksheet('Audit')
+  const cols = AUDIT_HEADERS.length
+  const dateStr = paperDate(day.startDate)
+  const voidedTxns = txns.filter((t) => t.voided)
+  const voidedJournals = journals
+    .filter((j) => j.voided)
+    .sort((a, b) => a.seq - b.seq || a.rev - b.rev)
+
   const headerRow = ws.getRow(1)
-  headers.forEach((h, i) => {
+  AUDIT_HEADERS.forEach((h, i) => {
     headerRow.getCell(i + 1).value = h
   })
-  styleHeaderRow(headerRow, headers.length)
+  styleHeaderRow(headerRow, cols)
   ws.views = [{ state: 'frozen', ySplit: 1 }]
 
-  voided.forEach((t, i) => {
-    const r = i + 2
-    const excelRow = ws.getRow(r)
-    excelRow.getCell(1).value = t.id
-    excelRow.getCell(2).value = `${TXN_TYPE_LABELS[t.type]} #${displayTxnSerial(t)}`
-    moneyCell(excelRow.getCell(3), t.total)
-    excelRow.getCell(4).value = t.successorId ?? ''
-    applyLightBorders(excelRow, headers.length)
-  })
+  let r = 2
+  for (const t of voidedTxns) {
+    const excelRow = ws.getRow(r++)
+    excelRow.getCell(1).value = dateStr
+    excelRow.getCell(2).value = t.id
+    excelRow.getCell(3).value = `${TXN_TYPE_LABELS[t.type]} #${displayTxnSerial(t)}`
+    moneyCell(excelRow.getCell(4), t.total)
+    excelRow.getCell(5).value = t.successorId ?? ''
+    applyLightBorders(excelRow, cols)
+  }
 
-  setColWidths(ws, [28, 22, 12, 28])
+  for (const j of voidedJournals) {
+    const serial = displayJournalSerial(j)
+    const excelRow = ws.getRow(r++)
+    excelRow.getCell(1).value = dateStr
+    excelRow.getCell(2).value = serial
+    excelRow.getCell(3).value = `Journal ${serial}`
+    // Journals carry unmatched debit/credit legs rather than a single money total.
+    excelRow.getCell(4).value = null
+    excelRow.getCell(5).value = j.successorSerial ?? 'cancelled'
+    applyLightBorders(excelRow, cols)
+  }
+
+  setColWidths(ws, [12, 28, 22, 12, 28])
 }
 
-/** Paper group order on Sales & Purchases (label shown in the first column). */
+/** Paper group order on Sales & Purchases (label shown in Sale type column). */
 const GOODS_GROUPS: { label: string; type: 'SA' | 'PU'; mode: 'cash' | 'credit' }[] = [
   { label: 'Credit Sale', type: 'SA', mode: 'credit' },
   { label: 'Cash Sale', type: 'SA', mode: 'cash' },
@@ -360,11 +474,12 @@ function fitToPageWidth(ws: ExcelJS.Worksheet): void {
 }
 
 /**
- * Column contract (pinned by unit tests), A..Q:
- * Sale type, Sl.No, Party name, Place, Ph.No, Product, Qty, Bag size, Rate, Amount,
- * Loading, Discount, Additional charges, Total, Cash, UPI, Remarks.
+ * Column contract (pinned by unit tests), A..R:
+ * Date, Sale type, Sl.No, Party name, Place, Ph.No, Product, Qty, Bag size, Rate,
+ * Amount, Loading, Discount, Additional charges, Total, Cash, UPI, Remarks.
  */
 export const SALES_PURCHASES_HEADERS = [
+  'Date',
   'Sale type',
   'Sl.No',
   'Party name',
@@ -387,7 +502,7 @@ const SP = Object.fromEntries(SALES_PURCHASES_HEADERS.map((h, i) => [h, i + 1]))
   (typeof SALES_PURCHASES_HEADERS)[number],
   number
 >
-/** Header row index on both paper sheets (title on row 1). */
+/** Header row index on all paper/tabular day-book sheets (title on row 1). */
 export const PAPER_HEADER_ROW = 3
 
 function lineQtyCells(row: ExcelJS.Row, line: TxnLine): void {
@@ -413,6 +528,7 @@ function buildSalesPurchasesSheet(
 ): void {
   const ws = wb.addWorksheet('Sales & Purchases')
   const cols = SALES_PURCHASES_HEADERS.length
+  const dateStr = paperDate(day.startDate)
   writeTitle(ws, 'Sales & Purchases', day, cols)
   writeHeader(ws, PAPER_HEADER_ROW, [...SALES_PURCHASES_HEADERS])
 
@@ -425,6 +541,7 @@ function buildSalesPurchasesSheet(
       const party = partyOf(t, customers)
       const serial = displayTxnSerial(t)
       const common = (row: ExcelJS.Row): void => {
+        row.getCell(SP.Date).value = dateStr
         row.getCell(SP['Sale type']).value = group.label
         row.getCell(SP['Sl.No']).value = serial
         row.getCell(SP['Party name']).value = party.name
@@ -467,12 +584,14 @@ function buildSalesPurchasesSheet(
     r += 2 // blank row between groups, like the paper
   }
 
-  setColWidths(ws, [16, 8, 20, 14, 13, 20, 6, 9, 10, 11, 9, 9, 18, 11, 11, 10, 20])
+  setColWidths(ws, [12, 16, 8, 20, 14, 13, 20, 6, 9, 10, 11, 9, 9, 18, 11, 11, 10, 20])
 }
 
-/** Column contract (pinned by unit tests), A..J. */
+/** Column contract (pinned by unit tests), A..L. */
 export const RECEIPTS_PAYMENTS_HEADERS = [
+  'Date',
   'Type',
+  'Sl.No',
   'Customer name',
   'Place',
   'Ph.No',
@@ -483,6 +602,10 @@ export const RECEIPTS_PAYMENTS_HEADERS = [
   'Total (incl. less)',
   'Remarks'
 ] as const
+const RP = Object.fromEntries(RECEIPTS_PAYMENTS_HEADERS.map((h, i) => [h, i + 1])) as Record<
+  (typeof RECEIPTS_PAYMENTS_HEADERS)[number],
+  number
+>
 
 function buildReceiptsPaymentsSheet(
   wb: ExcelJS.Workbook,
@@ -492,6 +615,7 @@ function buildReceiptsPaymentsSheet(
 ): void {
   const ws = wb.addWorksheet('Receipts & Payments')
   const cols = RECEIPTS_PAYMENTS_HEADERS.length
+  const dateStr = paperDate(day.startDate)
   writeTitle(ws, 'Receipts & Payments', day, cols)
   writeHeader(ws, PAPER_HEADER_ROW, [...RECEIPTS_PAYMENTS_HEADERS])
 
@@ -505,23 +629,140 @@ function buildReceiptsPaymentsSheet(
       const cash = t.cashIn + t.cashOut
       const upi = t.upiIn + t.upiOut
       const row = ws.getRow(r++)
-      row.getCell(1).value = TXN_TYPE_LABELS[type]
-      row.getCell(2).value = party.name
-      row.getCell(3).value = party.place
-      row.getCell(4).value = party.phone
-      row.getCell(5).value = t.label ?? ''
-      moneyCell(row.getCell(6), cash)
-      moneyCell(row.getCell(7), upi)
-      moneyCell(row.getCell(8), t.discountAmount)
-      moneyCell(row.getCell(9), cash + upi + t.discountAmount)
-      row.getCell(10).value = t.remarks ?? ''
+      row.getCell(RP.Date).value = dateStr
+      row.getCell(RP.Type).value = TXN_TYPE_LABELS[type]
+      row.getCell(RP['Sl.No']).value = displayTxnSerial(t)
+      row.getCell(RP['Customer name']).value = party.name
+      row.getCell(RP.Place).value = party.place
+      row.getCell(RP['Ph.No']).value = party.phone
+      row.getCell(RP.Label).value = t.label ?? ''
+      moneyCell(row.getCell(RP.Cash), cash)
+      moneyCell(row.getCell(RP.UPI), upi)
+      moneyCell(row.getCell(RP.Less), t.discountAmount)
+      moneyCell(row.getCell(RP['Total (incl. less)']), cash + upi + t.discountAmount)
+      row.getCell(RP.Remarks).value = t.remarks ?? ''
       applyLightBorders(row, cols)
     }
-    writeSubtotal(ws, r, TXN_TYPE_LABELS[type], 1, [6, 7, 8, 9], first, r - 1, cols)
+    writeSubtotal(
+      ws,
+      r,
+      TXN_TYPE_LABELS[type],
+      RP.Type,
+      [RP.Cash, RP.UPI, RP.Less, RP['Total (incl. less)']],
+      first,
+      r - 1,
+      cols
+    )
     r += 2
   }
 
-  setColWidths(ws, [12, 22, 14, 13, 18, 11, 11, 10, 16, 24])
+  setColWidths(ws, [12, 12, 8, 22, 14, 13, 18, 11, 11, 10, 16, 24])
+}
+
+/** Column contract (pinned by unit tests), A..G. */
+export const JOURNALS_HEADERS = [
+  'Date',
+  'Sl.No',
+  'Debit Party',
+  'Debit Amount',
+  'Credit Party',
+  'Credit Amount',
+  'Remarks'
+] as const
+const J = Object.fromEntries(JOURNALS_HEADERS.map((h, i) => [h, i + 1])) as Record<
+  (typeof JOURNALS_HEADERS)[number],
+  number
+>
+
+function buildJournalsSheet(wb: ExcelJS.Workbook, day: BusinessDay, journals: Journal[]): void {
+  const ws = wb.addWorksheet('Journals')
+  const cols = JOURNALS_HEADERS.length
+  const dateStr = paperDate(day.startDate)
+  writeTitle(ws, 'Journals', day, cols)
+  writeHeader(ws, PAPER_HEADER_ROW, [...JOURNALS_HEADERS])
+
+  const live = journals.filter((j) => !j.voided).sort((a, b) => a.seq - b.seq || a.rev - b.rev)
+  if (live.length > 0) {
+    let r = PAPER_HEADER_ROW + 1
+    const first = r
+    for (const j of live) {
+      const row = ws.getRow(r++)
+      row.getCell(J.Date).value = dateStr
+      row.getCell(J['Sl.No']).value = displayJournalSerial(j)
+      row.getCell(J['Debit Party']).value = j.debit?.name ?? ''
+      if (j.debit != null) moneyCell(row.getCell(J['Debit Amount']), j.debit.amount)
+      row.getCell(J['Credit Party']).value = j.credit?.name ?? ''
+      if (j.credit != null) moneyCell(row.getCell(J['Credit Amount']), j.credit.amount)
+      row.getCell(J.Remarks).value = j.remarks ?? ''
+      applyLightBorders(row, cols)
+    }
+    writeSubtotal(
+      ws,
+      r,
+      'Journals',
+      J['Sl.No'],
+      [J['Debit Amount'], J['Credit Amount']],
+      first,
+      r - 1,
+      cols
+    )
+  }
+
+  setColWidths(ws, [12, 14, 22, 14, 22, 14, 24])
+}
+
+/** Column contract (pinned by unit tests), A..H. */
+export const STOCK_TRANSFERS_HEADERS = [
+  'Date',
+  'Sl.No',
+  'Side',
+  'Product',
+  'Qty',
+  'Bag size',
+  'Weight (kg)',
+  'Remarks'
+] as const
+const ST = Object.fromEntries(STOCK_TRANSFERS_HEADERS.map((h, i) => [h, i + 1])) as Record<
+  (typeof STOCK_TRANSFERS_HEADERS)[number],
+  number
+>
+
+function buildStockTransfersSheet(wb: ExcelJS.Workbook, day: BusinessDay, txns: Txn[]): void {
+  const ws = wb.addWorksheet('Stock Transfers')
+  const cols = STOCK_TRANSFERS_HEADERS.length
+  const dateStr = paperDate(day.startDate)
+  writeTitle(ws, 'Stock Transfers', day, cols)
+  writeHeader(ws, PAPER_HEADER_ROW, [...STOCK_TRANSFERS_HEADERS])
+
+  const live = liveOf(txns, 'ST')
+  let r = PAPER_HEADER_ROW + 1
+  for (const t of live) {
+    const serial = displayTxnSerial(t)
+    const legs = [
+      ...t.lines.filter((l) => l.side === 'source'),
+      ...t.lines.filter((l) => l.side !== 'source')
+    ]
+    for (const line of legs) {
+      const row = ws.getRow(r++)
+      row.getCell(ST.Date).value = dateStr
+      row.getCell(ST['Sl.No']).value = serial
+      row.getCell(ST.Side).value = line.side === 'source' ? 'Source' : 'Target'
+      row.getCell(ST.Product).value = line.productName
+      row.getCell(ST.Qty).value = line.qty
+      row.getCell(ST.Qty).alignment = { horizontal: 'right' }
+      if (line.bagSizeG != null) {
+        row.getCell(ST['Bag size']).value = `${gToKg(line.bagSizeG)} kg`
+        row.getCell(ST['Bag size']).alignment = { horizontal: 'right' }
+      } else if (line.isLoose) {
+        row.getCell(ST['Bag size']).value = 'Loose'
+      }
+      qtyCell(row.getCell(ST['Weight (kg)']), gToKg(Math.abs(line.stockDelta)))
+      row.getCell(ST.Remarks).value = t.remarks ?? ''
+      applyLightBorders(row, cols)
+    }
+  }
+
+  setColWidths(ws, [12, 10, 10, 22, 8, 10, 13, 24])
 }
 
 /**
@@ -540,11 +781,14 @@ export async function buildEodReportXlsx(
   wb.created = new Date()
 
   const customers = new Map((context.customers ?? []).map((c) => [c.id, c]))
+  const journals = context.journals ?? []
   buildSalesPurchasesSheet(wb, day, txns, customers)
   buildReceiptsPaymentsSheet(wb, day, txns, customers)
-  buildInventorySheet(wb, inventory)
+  buildJournalsSheet(wb, day, journals)
+  buildStockTransfersSheet(wb, day, txns)
+  buildInventorySheet(wb, day, inventory)
   buildSummarySheet(wb, day, txns)
-  buildAuditSheet(wb, txns)
+  buildAuditSheet(wb, day, txns, journals)
   for (const ws of wb.worksheets) fitToPageWidth(ws)
 
   const raw = await wb.xlsx.writeBuffer()

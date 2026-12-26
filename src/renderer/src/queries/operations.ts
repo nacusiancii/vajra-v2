@@ -6,6 +6,7 @@ import {
   type UseQueryReturnType
 } from '@tanstack/vue-query'
 import type { BusinessDay, InventoryRow, Txn } from '@domain/transaction'
+import { journalsFromDayEntries, txnsFromDayEntries } from '@domain/journal'
 import type { AppSettings } from '@domain/settings'
 import type { EodExportResult, SavePdfResult } from '@shared/api'
 import { eodReportFilename } from '@shared/eod-filename'
@@ -68,18 +69,19 @@ export function useApproveRollover(): UseMutationReturnType<BusinessDay, Error, 
 }
 
 export interface ExportEodReportInput {
-  day: BusinessDay
-  txns: Txn[]
-  inventory: InventoryRow[]
+  day?: BusinessDay
+  txns?: Txn[]
+  inventory?: InventoryRow[]
   now?: Date
 }
 
 /**
  * End of Day Report export (ADR-0006).
- * Builds the multi-sheet workbook in the renderer, asks main to write it under
- * the silent export folder (no save dialog), then records the export watermark
- * so Approve Rollover may unlock. The watermark lives on the Business Day, so a
- * successful export invalidates that query here — callers never do it by hand.
+ * Captures the open Business Day watermark first, fetches fresh transactions,
+ * Journals, Inventory, and Customers, builds the multi-sheet workbook in the
+ * renderer, asks main to write it under the silent export folder (no save dialog),
+ * then stamps the pre-read watermark so Approve Rollover only unlocks if nothing
+ * changed during the export. Invalidates the Business Day query on success.
  *
  * Resolves to `{ ok: false, error }` instead of throwing so the counter UI can
  * show one toast for both build and write failures.
@@ -92,20 +94,25 @@ export function useExportEodReport(): UseMutationReturnType<
 > {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({
-      day,
-      txns,
-      inventory,
-      now = new Date()
-    }: ExportEodReportInput): Promise<EodExportResult> => {
+    mutationFn: async ({ now = new Date() }: ExportEodReportInput): Promise<EodExportResult> => {
       try {
-        // Place/phone come from the Customer Master.
-        const customers = await window.api.listCustomers()
-        const buffer = await buildEodReportXlsx(day, txns, inventory, { customers })
+        // Capture ledgerGeneration before reading rows so a concurrent write can never be marked exported.
+        const freshDay = await window.api.currentBusinessDay()
+        const [freshInventory, customers, dayEntries] = await Promise.all([
+          window.api.inventory(),
+          window.api.listCustomers(),
+          window.api.listDayEntries()
+        ])
+        const freshTxns = txnsFromDayEntries(dayEntries)
+        const journals = journalsFromDayEntries(dayEntries)
+        const buffer = await buildEodReportXlsx(freshDay, freshTxns, freshInventory, {
+          customers,
+          journals
+        })
         const filename = eodReportFilename(now)
         const result = await window.api.exportEodReport({ data: buffer, filename })
         if (result.ok) {
-          await window.api.recordEodExport()
+          await window.api.recordEodExport(freshDay.ledgerGeneration)
           lastEodExportState.value = { path: result.path, at: now }
         }
         return result

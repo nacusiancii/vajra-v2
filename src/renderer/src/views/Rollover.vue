@@ -460,8 +460,8 @@ function approve(): void {
           <DialogTitle>Close {{ day ? formatDayLong(day.startDate) : '' }}?</DialogTitle>
           <DialogDescription as="div" class="flex flex-col gap-2">
             <p>
-              Today's entries are in the End of Day Report you exported and will be cleared from
-              Vajra. Journals are not on this End of Day Report and will be wiped too.
+              Today's entries (including Journals) are in the End of Day Report you exported and
+              will be cleared from Vajra.
             </p>
             <ul class="list-disc pl-5">
               <li>

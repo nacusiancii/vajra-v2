@@ -11,4 +11,4 @@ We chose this because Vajra is a counter-side operations tool, not a ledger or a
 - At the start of Rollover, if old End of Day Report files are still in the reports folder, Vajra warns the shopkeeper so they can move/back-up/delete them first. Vajra does not manage that folder; it only checks it.
 - Reopening a closed day is not a feature and never will be.
 - Drafts are day-scoped operational state, not master data. Approving Rollover wipes them with the transactional ledger after confirm — no carry-forward into the next Business Day (ADR-0010).
-- Journals are day-scoped notes, not master data (ADR-0011). Approving Rollover wipes them with the day's transactional data. Issue #164 has no EOD bridge for Journals; a later ticket adds that file.
+- Journals are day-scoped notes, not master data (ADR-0011). Approving Rollover wipes them with the day's transactional data after they are exported on the End of Day Report (ADR-0006).
