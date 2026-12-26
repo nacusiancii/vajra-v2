@@ -11,6 +11,7 @@ import { TransactionRepo } from './repositories/transaction-repo'
 import { BusinessDayRepo } from './repositories/business-day-repo'
 import { SettingsRepo } from './repositories/settings-repo'
 import { DraftRepo } from './repositories/draft-repo'
+import { MasterFlushRepo } from './repositories/master-flush-repo'
 import { JournalRepo } from './repositories/journal-repo'
 
 export function registerIpcHandlers(): void {
@@ -28,6 +29,10 @@ export function registerIpcHandlers(): void {
   const settings = new SettingsRepo(db)
   const drafts = new DraftRepo(db, settings)
   const journals = new JournalRepo(db)
+  const masterFlush = new MasterFlushRepo(db, businessDay, drafts)
+
+  ipcMain.handle(IPC.previewMasterFlush, (_event, master) => masterFlush.preview(master))
+  ipcMain.handle(IPC.flushMaster, (_event, reviewed) => masterFlush.flush(reviewed))
   ipcMain.handle(IPC.importMaster, (_event, file: MasterFile, targets: (number | null)[]) =>
     db.transaction(() => {
       const { master } = file
