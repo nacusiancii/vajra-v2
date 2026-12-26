@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { AlertTriangle, Boxes } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { AlertTriangle, Boxes, ChevronRight } from '@lucide/vue'
+import InventoryTransactions from '@/components/product/InventoryTransactions.vue'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -11,10 +12,18 @@ import {
   TableRow
 } from '@/components/ui/table'
 import { useInventoryQuery } from '@/queries/operations'
+import { useTransactionsQuery } from '@/queries/transactions'
 import { formatBagKg, formatStockQty } from '@/lib/format'
 import type { InventoryRow } from '@domain/transaction'
 
 const { data: inventory, isLoading } = useInventoryQuery()
+const { data: transactions, isError: transactionsFailed } = useTransactionsQuery()
+const expanded = ref(new Set<number>())
+
+function toggle(productId: number): void {
+  if (expanded.value.has(productId)) expanded.value.delete(productId)
+  else expanded.value.add(productId)
+}
 
 const rows = computed(() => inventory.value ?? [])
 const grouped = computed(() => {
@@ -44,7 +53,7 @@ function stock(row: InventoryRow, qty: number): string {
       <div>
         <h1 class="text-2xl font-semibold tracking-tight">Inventory</h1>
         <p class="text-sm text-muted-foreground">
-          Live stock computed from the day's transactions — not a stored value.
+          Select a product to see its transactions for the current Business Day.
         </p>
       </div>
     </div>
@@ -81,24 +90,57 @@ function stock(row: InventoryRow, qty: number): string {
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableRow v-for="row in items" :key="row.productId" data-testid="inventory-row">
-              <TableCell class="font-medium">
-                {{ row.productName }}
-                <span class="text-xs text-muted-foreground">({{ unit(row) }})</span>
-              </TableCell>
-              <TableCell class="text-right tabular-nums">{{ stock(row, row.opening) }}</TableCell>
-              <TableCell class="text-right tabular-nums">{{ stock(row, row.purchased) }}</TableCell>
-              <TableCell class="text-right tabular-nums">{{ stock(row, row.sold) }}</TableCell>
-              <TableCell class="text-right tabular-nums">
-                {{ stock(row, row.transferIn - row.transferOut) }}
-              </TableCell>
-              <TableCell class="text-right font-semibold tabular-nums">
-                <span :class="row.negative ? 'text-destructive' : ''">{{
-                  stock(row, row.closing)
-                }}</span>
-                <Badge v-if="row.negative" variant="secondary" class="ml-1 text-xs">negative</Badge>
-              </TableCell>
-            </TableRow>
+            <template v-for="row in items" :key="row.productId">
+              <TableRow
+                class="cursor-pointer"
+                :class="{ 'bg-muted/60': expanded.has(row.productId) }"
+                data-testid="inventory-row"
+                @click="toggle(row.productId)"
+              >
+                <TableCell class="font-medium">
+                  <button
+                    type="button"
+                    class="flex cursor-pointer items-center gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                    :aria-expanded="expanded.has(row.productId)"
+                  >
+                    <ChevronRight
+                      class="size-4 text-muted-foreground transition-transform"
+                      :class="{ 'rotate-90': expanded.has(row.productId) }"
+                      aria-hidden="true"
+                    />
+                    {{ row.productName }}
+                    <span class="text-xs text-muted-foreground">({{ unit(row) }})</span>
+                  </button>
+                </TableCell>
+                <TableCell class="text-right tabular-nums">{{ stock(row, row.opening) }}</TableCell>
+                <TableCell class="text-right tabular-nums">{{
+                  stock(row, row.purchased)
+                }}</TableCell>
+                <TableCell class="text-right tabular-nums">{{ stock(row, row.sold) }}</TableCell>
+                <TableCell class="text-right tabular-nums">
+                  {{ stock(row, row.transferIn - row.transferOut) }}
+                </TableCell>
+                <TableCell class="text-right font-semibold tabular-nums">
+                  <span :class="row.negative ? 'text-destructive' : ''">{{
+                    stock(row, row.closing)
+                  }}</span>
+                  <Badge v-if="row.negative" variant="secondary" class="ml-1 text-xs"
+                    >negative</Badge
+                  >
+                </TableCell>
+              </TableRow>
+              <TableRow v-if="expanded.has(row.productId)" class="bg-muted/25 hover:bg-muted/25">
+                <TableCell :colspan="6" class="py-2 pl-8">
+                  <p v-if="transactionsFailed" class="py-2 text-destructive" role="alert">
+                    Could not load transactions.
+                  </p>
+                  <p v-else-if="!transactions" class="py-2 text-muted-foreground">
+                    Loading transactions…
+                  </p>
+                  <InventoryTransactions v-else :row="row" :transactions="transactions" />
+                </TableCell>
+              </TableRow>
+            </template>
           </TableBody>
         </Table>
       </div>

@@ -249,4 +249,10 @@ test('loose line: kg × price/kg total, stock delta, loading by total kg', async
   await openManagement(page, 'Inventory')
   await expect(page.getByTestId('inventory-row')).toContainText('Toor Dal')
   await expect(page.getByTestId('inventory-row')).toContainText('9.7')
+  await page.getByRole('button', { name: /Toor Dal/ }).click()
+  const sale = page
+    .getByRole('table', { name: 'Transactions for Toor Dal' })
+    .getByRole('row', { name: /Loose Customer/ })
+  await expect(sale).toContainText('15 kg Loose')
+  await expect(sale).toContainText('−0.3')
 })

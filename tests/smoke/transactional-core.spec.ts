@@ -76,6 +76,16 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   // Inventory projection: 10 − 2 = 8.
   await openManagement(page, 'Inventory')
   await expect(page.getByTestId('inventory-row')).toContainText('8')
+  const product = page.getByRole('button', { name: /Toor Dal/ })
+  const transactions = page.getByRole('table', { name: 'Transactions for Toor Dal' })
+  await expect(product).toHaveAttribute('aria-expanded', 'false')
+  await page.getByTestId('inventory-row').click()
+  await expect(transactions.getByRole('row', { name: /Purchase/ })).toContainText('+10')
+  const sale = transactions.getByRole('row', { name: /Sale/ })
+  await expect(sale).toContainText('Counter Customer')
+  await expect(sale).toContainText('−2')
+  await product.press('Enter')
+  await expect(transactions).toBeHidden()
   await goHome(page)
 
   // Even an unused Product cannot be flushed once the day has transactions.
@@ -114,7 +124,44 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   // New day: ledger empty, Opening Stock = 8.
   await openManagement(page, 'Inventory')
   await expect(page.getByTestId('inventory-row')).toContainText('8')
+  await product.click()
+  await expect(page.getByText('No transactions yet for Toor Dal.')).toBeVisible()
   await goHome(page)
   await openManagement(page, 'Transactions')
   await expect(page.getByText('No entries yet today.')).toBeVisible()
+})
+
+test('Inventory shows both sides of a corrected Stock Transfer in each product’s bags', async ({
+  page
+}) => {
+  await seedProduct(page, { name: 'Regular' })
+  await seedProduct(page, { name: 'Premium', bagSize: '25 kg' })
+  await page.getByRole('link', { name: 'Stock Transfer' }).click()
+  const source = page.getByTestId('transfer-source')
+  const target = page.getByTestId('transfer-target')
+  await source.getByTestId('transfer-product').click()
+  await page.getByRole('option', { name: 'Regular' }).click()
+  await expect(page.getByRole('option', { name: 'Regular' })).toBeHidden()
+  await source.getByTestId('transfer-qty').fill('3')
+  await target.getByTestId('transfer-product').click()
+  await page.getByRole('option', { name: 'Premium' }).click()
+  await expect(target.getByTestId('transfer-qty')).toHaveValue('6')
+  await page.getByTestId('transfer-finish').click()
+
+  await page.getByRole('button', { name: 'Edit Stock Transfer #1' }).click()
+  await expect(target.getByTestId('transfer-qty')).toHaveValue('6')
+  await target.getByTestId('transfer-qty').fill('5')
+  await page.getByTestId('transfer-finish').click()
+
+  await openManagement(page, 'Inventory')
+  await page.getByRole('button', { name: /Regular/ }).click()
+  await page.getByRole('button', { name: /Premium/ }).click()
+  const outgoing = page.getByRole('table', { name: 'Transactions for Regular' })
+  const incoming = page.getByRole('table', { name: 'Transactions for Premium' })
+  await expect(outgoing.getByRole('row', { name: /Stock Transfer/ })).toHaveCount(1)
+  await expect(outgoing).toContainText('To Premium')
+  await expect(outgoing).toContainText('−3')
+  await expect(incoming.getByRole('row', { name: /Stock Transfer/ })).toHaveCount(1)
+  await expect(incoming).toContainText('From Regular')
+  await expect(incoming).toContainText('+5')
 })
