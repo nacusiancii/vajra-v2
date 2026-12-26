@@ -96,13 +96,13 @@ describe('computeLoadingCharge (weight breakpoints)', () => {
   it('charges bags by weight and loose by total kg', () => {
     const charge = computeLoadingCharge(
       [
-        { isLoose: false, bagSizeG: 50_000, qty: 2 }, // 2 × ₹12
-        { isLoose: false, bagSizeG: 25_000, qty: 4 }, // 4 × ₹10
+        { isLoose: false, bagSizeG: 50_000, qty: 2 }, // 2 × ₹8
+        { isLoose: false, bagSizeG: 25_000, qty: 4 }, // 4 × ₹7
         { isLoose: true, bagSizeG: null, qty: 8 } // ≤10 → ₹0
       ],
       rules
     )
-    expect(charge).toBe(2 * 1_200 + 4 * 1_000 + 0)
+    expect(charge).toBe(2 * 800 + 4 * 700 + 0)
   })
 
   it('returns 0 when all parcels fall in zero-charge band', () => {

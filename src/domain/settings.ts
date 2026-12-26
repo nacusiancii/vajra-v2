@@ -58,13 +58,13 @@ export interface AppSettings {
   draftCap: number
 }
 
-/** Default: ≤10 kg → ₹0, ≤30 kg → ₹10, above → ₹12. */
+/** Default: ≤10 kg → ₹0, ≤30 kg → ₹7, above → ₹8. */
 export const DEFAULT_LOADING_CHARGE: LoadingChargeRules = {
   breakpoints: [
     { upToKg: 10, chargePaise: 0 },
-    { upToKg: 30, chargePaise: 1_000 }
+    { upToKg: 30, chargePaise: 700 }
   ],
-  aboveLastPaise: 1_200
+  aboveLastPaise: 800
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
