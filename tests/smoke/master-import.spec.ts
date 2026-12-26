@@ -1,12 +1,19 @@
+import { existsSync } from 'node:fs'
 import ExcelJS from 'exceljs'
 import { test, expect } from './fixtures'
 import { goHome, openManagement } from './helpers'
 
-test('review Excel rows, correct a bag size, and skip existing names', async ({ page }) => {
+test('Import skips existing names and Update applies reviewed edits from an Excel export', async ({
+  page,
+  electronApp
+}, testInfo) => {
   const dialog = page.getByRole('dialog')
   async function upload(rows: (string | number)[][]): Promise<void> {
     const book = new ExcelJS.Workbook()
     book.addWorksheet('Sheet1').addRows(rows)
+    await uploadBook(book)
+  }
+  async function uploadBook(book: ExcelJS.Workbook): Promise<void> {
     await dialog.getByLabel('Excel file').setInputFiles({
       name: 'shop.xlsx',
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -31,14 +38,75 @@ test('review Excel rows, correct a bag size, and skip existing names', async ({ 
   await upload([header, dal])
   await expect(dialog.getByText(/0 ready · 1 skipped/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
+  const update = page.getByRole('button', { name: 'Update', exact: true })
+  await update.click()
+  await upload([header, ['Toor Dal', 'Pulses', 25]])
+  await expect(dialog.getByText(/Default Bag Size must stay 50 kg/)).toBeVisible()
+  await upload([header, ['Toor Dal', 'Pulses', 50]])
+  await dialog.getByRole('button', { name: 'Save 1' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Pulses', { exact: true })).toBeVisible()
   await goHome(page)
   await openManagement(page, 'Customer Master')
   await start.click()
   await upload([
-    ['Name', 'Place', 'Phone'],
-    ['Ravi', 'Guntur', '0987654321']
+    ['Name', 'Place', 'Phone', 'Telugu Name', 'Telugu Place', 'Remarks'],
+    ['Ravi', 'Guntur', '0987654321', 'రవి', 'గుంటూరు', 'Regular']
   ])
   await dialog.getByRole('button', { name: 'Import 1' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('Ravi', { exact: true })).toBeVisible()
+  await page.getByTestId('customer-search').fill('no matches')
+  // Electron opens a native Save As dialog. Supply only its destination.
+  const path = testInfo.outputPath('masters.xlsx')
+  await electronApp.evaluate(({ session }, destination) => {
+    session.defaultSession.once('will-download', (_, item) => item.setSavePath(destination))
+  }, path)
+  await page.getByRole('button', { name: 'Export' }).click()
+  const book = new ExcelJS.Workbook()
+  await expect.poll(() => existsSync(path)).toBe(true)
+  await book.xlsx.readFile(path)
+  expect(book.getWorksheet('Product')!.getCell('C3').value).toBe(50)
+  const customers = book.getWorksheet('Customer')!
+  expect(customers.getRow(2).values).toEqual([
+    undefined,
+    'Ravi',
+    'Guntur',
+    '0987654321',
+    'రవి',
+    'గుంటూరు',
+    'Regular'
+  ])
+  await page.getByTestId('customer-search').clear()
+  await update.click()
+  await uploadBook(book)
+  await expect(dialog.getByText(/0 new · 0 to update · 1 skipped/)).toBeVisible()
+  customers.getCell('B2').value = 'Tenali'
+  customers.getCell('F2').value = null
+  customers.addRow(['Anil', 'Guntur'])
+  await uploadBook(book)
+  await expect(dialog.getByText('Place: Guntur → Tenali')).toBeVisible()
+  await expect(dialog.getByText('Remarks: Regular → (cleared)')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Save 2' }).click()
+  await expect(dialog).toBeHidden()
+  const ravi = page.getByTestId('customer-row').filter({ hasText: 'Ravi' })
+  await expect(ravi).toContainText('Tenali')
+  await expect(page.getByText('Anil', { exact: true })).toBeVisible()
+  await update.click()
+  await upload([
+    ['Name', 'Remarks'],
+    ['New customer', 'Missing place']
+  ])
+  await expect(dialog.getByText(/Place is required/)).toBeVisible()
+  await upload([
+    ['Name', 'Remarks'],
+    ['RAVI', 'Weekly'],
+    ['Ravi', 'Other']
+  ])
+  await dialog.getByRole('button', { name: 'Save 1' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByTestId('customer-row')).toHaveCount(2)
+  const updated = page.getByTestId('customer-row').filter({ hasText: 'Weekly' })
+  await expect(updated).toContainText('Tenali')
+  await expect(updated).toContainText('0987654321')
 })
