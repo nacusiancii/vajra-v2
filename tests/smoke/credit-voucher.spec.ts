@@ -3,7 +3,14 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 import jsQR from 'jsqr'
 import { test, expect } from './fixtures'
-import { assertPdfGeometry, findPrintedPdf, goHome, seedCustomer, seedProduct } from './helpers'
+import {
+  assertPdfGeometry,
+  findPrintedPdf,
+  goHome,
+  pickCartProduct,
+  seedCustomer,
+  seedProduct
+} from './helpers'
 
 /**
  * Credit Sale finish shows the Credit Voucher; "Print & finish" saves it as a
@@ -47,8 +54,10 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   await page.getByRole('option', { name: /Ravi Kumar/ }).click()
 
   await expect(page.getByTestId('cart-line')).toHaveCount(1)
-  await expect(page.getByRole('option', { name: 'Toor Dal' })).toBeVisible()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  // Product entry receives focus after Customer pick without opening the full unfiltered list.
+  await expect(page.getByTestId('cart-product')).toBeFocused()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
+  await pickCartProduct(page, 'Toor Dal')
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('2')
 
@@ -175,8 +184,7 @@ test('a failed PDF save lets the cashier continue without it', async ({ page, el
 
   await seedProduct(page, { name: 'Toor Dal' })
   await page.getByTestId('open-cash-sale').click()
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('1')
   await page.getByTestId('sale-finish').click()
@@ -201,7 +209,7 @@ test('double-clicking Finish, Escape on finish dialog, and offline events never 
   await page.getByTestId('open-credit-sale').click()
   await page.getByPlaceholder(/Type a customer name/).fill('Ravi')
   await page.getByRole('option', { name: /Ravi Kumar/ }).click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('2')
 
@@ -228,8 +236,7 @@ test('double-clicking Finish, Escape on finish dialog, and offline events never 
 
   // 2. Offline event must not pause local IPC mutations or replay duplicates on reconnect.
   await page.getByTestId('open-cash-sale').click()
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('1')
 

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
-import { seedProduct } from './helpers'
+import { pickCartProduct, seedProduct } from './helpers'
 
 /**
  * High-value cashier paths for NumericField (issue #21 / #108):
@@ -16,8 +16,7 @@ async function openCashSaleCart(page: Page): Promise<void> {
   await page.getByTestId('sale-walkin-name').fill('Counter')
   await page.getByTestId('sale-walkin-place').fill('Guntur')
   // Cart opens with one blank goods row — no Add Line needed to start.
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Numeric Dal' }).click()
+  await pickCartProduct(page, 'Numeric Dal')
   await expect(page.getByTestId('cart-qty')).toBeFocused()
 }
 

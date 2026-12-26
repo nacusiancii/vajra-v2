@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { dismissAutoPicker, openManagement, seedProduct } from './helpers'
+import { dismissAutoPicker, openManagement, pickCartProduct, seedProduct } from './helpers'
 import ExcelJS from 'exceljs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -20,8 +20,7 @@ async function creditPurchase(page: Page): Promise<void> {
   await page.getByTestId('open-credit-purchase').click()
   await expect(page.getByTestId('purchase-page')).toHaveAttribute('data-mode', 'credit')
   await dismissAutoPicker(page)
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('5')
   await page.getByTestId('purchase-finish').click()
@@ -32,8 +31,7 @@ async function cashSale(page: Page): Promise<void> {
   await page.getByTestId('open-cash-sale').click()
   await expect(page.getByTestId('sale-page')).toHaveAttribute('data-mode', 'cash')
   await page.getByTestId('sale-walkin-name').fill('Export Customer')
-  await page.getByTestId('cart-product').click()
-  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await pickCartProduct(page, 'Toor Dal')
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('1')
   await page.getByTestId('sale-finish').click()
