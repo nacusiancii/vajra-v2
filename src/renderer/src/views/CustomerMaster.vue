@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MasterFlush from '@/components/MasterFlush.vue'
 import MasterImport from '@/components/MasterImport.vue'
 import { computed } from 'vue'
 import { Plus, Pencil, Trash2, AlertCircle } from '@lucide/vue'
@@ -102,6 +103,7 @@ function handleDelete(id: number): void {
         </p>
       </div>
       <div class="flex gap-2">
+        <MasterFlush master="Customer" @flushed="store.resetFilters" />
         <MasterImport master="Customer" />
         <Button data-testid="add-customer-btn" @click="store.openCreateDialog()">
           <Plus class="mr-2 size-4" />

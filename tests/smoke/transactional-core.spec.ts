@@ -78,6 +78,13 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   await expect(page.getByTestId('inventory-row')).toContainText('8')
   await goHome(page)
 
+  // Even an unused Product cannot be flushed once the day has transactions.
+  await seedProduct(page, { name: 'Rice', group: 'Grain' })
+  await openManagement(page, 'Product Master')
+  const flush = page.getByRole('button', { name: 'Flush' })
+  await expect(flush).toBeDisabled()
+  await goHome(page)
+
   // ── Rollover: export required, then closing 8 becomes next Opening Stock ──
   await openManagement(page, 'Rollover')
   await expect(page.getByTestId('rollover-export-gate-info')).toBeVisible()
@@ -89,6 +96,20 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   await page.getByTestId('rollover-approve-open').click()
   await page.getByTestId('rollover-approve-confirm').click()
   await expect(page.getByTestId('home-page')).toBeVisible()
+
+  // Rollover leaves a zero Opening Stock row for Rice. Only Toor Dal carries stock.
+  await openManagement(page, 'Product Master')
+  const dal = page.getByTestId('product-row').filter({ hasText: 'Toor Dal' })
+  await dal.getByTestId('delete-product-btn').click()
+  await expect(page.getByTestId('delete-product-error')).toContainText('Opening Stock')
+  await flush.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Products kept with non-zero Opening Stock · 1')
+  await dialog.getByRole('button', { name: 'Delete 1' }).click()
+  await expect(page.getByTestId('product-row')).toHaveCount(1)
+  await expect(dal).toBeVisible()
+  await expect(page.getByTestId('delete-product-error')).toBeHidden()
+  await goHome(page)
 
   // New day: ledger empty, Opening Stock = 8.
   await openManagement(page, 'Inventory')

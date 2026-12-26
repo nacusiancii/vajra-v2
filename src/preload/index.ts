@@ -4,6 +4,8 @@ import { IPC } from '../shared/api'
 import type { VajraApi } from '../shared/api'
 
 const api: VajraApi = {
+  previewMasterFlush: (master) => ipcRenderer.invoke(IPC.previewMasterFlush, master),
+  flushMaster: (reviewed) => ipcRenderer.invoke(IPC.flushMaster, reviewed),
   importMaster: (file, targets) => ipcRenderer.invoke(IPC.importMaster, file, targets),
   listCustomers: () => ipcRenderer.invoke(IPC.listCustomers),
   createCustomer: (input) => ipcRenderer.invoke(IPC.createCustomer, input),

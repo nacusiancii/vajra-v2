@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs'
 import { test, expect } from './fixtures'
 import { goHome, openManagement } from './helpers'
 
-test('Import skips existing names and Update applies reviewed edits from an Excel export', async ({
+test('Import adds new names and applies reviewed edits from an Excel export', async ({
   page,
   electronApp
 }, testInfo) => {
@@ -29,21 +29,18 @@ test('Import skips existing names and Update applies reviewed edits from an Exce
   await expect(dialog.getByText(/Row 3/)).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Import 1' })).toBeDisabled()
   await upload([header, dal, ['Rice', 'Grain', 25]])
-  await expect(dialog.getByText(/2 ready/)).toBeVisible()
+  await expect(dialog.getByText(/2 new · 0 to update/)).toBeVisible()
   await expect(dialog.getByText('shop.xlsx')).toBeVisible()
   await dialog.getByRole('button', { name: 'Import 2' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('Toor Dal', { exact: true })).toBeVisible()
   await start.click()
   await upload([header, dal])
-  await expect(dialog.getByText(/0 ready · 1 skipped/)).toBeVisible()
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
-  const update = page.getByRole('button', { name: 'Update', exact: true })
-  await update.click()
+  await expect(dialog.getByText(/0 new · 0 to update · 1 skipped/)).toBeVisible()
   await upload([header, ['Toor Dal', 'Pulses', 25]])
   await expect(dialog.getByText(/Default Bag Size must stay 50 kg/)).toBeVisible()
   await upload([header, ['Toor Dal', 'Pulses', 50]])
-  await dialog.getByRole('button', { name: 'Save 1' }).click()
+  await dialog.getByRole('button', { name: 'Import 1' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('Pulses', { exact: true })).toBeVisible()
   await goHome(page)
@@ -78,7 +75,7 @@ test('Import skips existing names and Update applies reviewed edits from an Exce
     'Regular'
   ])
   await page.getByTestId('customer-search').clear()
-  await update.click()
+  await start.click()
   await uploadBook(book)
   await expect(dialog.getByText(/0 new · 0 to update · 1 skipped/)).toBeVisible()
   customers.getCell('B2').value = 'Tenali'
@@ -87,12 +84,12 @@ test('Import skips existing names and Update applies reviewed edits from an Exce
   await uploadBook(book)
   await expect(dialog.getByText('Place: Guntur → Tenali')).toBeVisible()
   await expect(dialog.getByText('Remarks: Regular → (cleared)')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Save 2' }).click()
+  await dialog.getByRole('button', { name: 'Import 2' }).click()
   await expect(dialog).toBeHidden()
   const ravi = page.getByTestId('customer-row').filter({ hasText: 'Ravi' })
   await expect(ravi).toContainText('Tenali')
   await expect(page.getByText('Anil', { exact: true })).toBeVisible()
-  await update.click()
+  await start.click()
   await upload([
     ['Name', 'Remarks'],
     ['New customer', 'Missing place']
@@ -103,10 +100,24 @@ test('Import skips existing names and Update applies reviewed edits from an Exce
     ['RAVI', 'Weekly'],
     ['Ravi', 'Other']
   ])
-  await dialog.getByRole('button', { name: 'Save 1' }).click()
+  await dialog.getByRole('button', { name: 'Import 1' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByTestId('customer-row')).toHaveCount(2)
   const updated = page.getByTestId('customer-row').filter({ hasText: 'Weekly' })
   await expect(updated).toContainText('Tenali')
   await expect(updated).toContainText('0987654321')
+
+  // A filtered list must still warn about the full Customer Master before deleting.
+  await page.getByTestId('customer-search').fill('Anil')
+  const flush = page.getByRole('button', { name: 'Flush' })
+  await flush.click()
+  await expect(dialog).toContainText('permanently deletes 2 customers')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('2 customers', { exact: true })).toBeVisible()
+  await flush.click()
+  await dialog.getByRole('button', { name: 'Delete 2' }).click()
+  await expect(page.getByText('No customers yet')).toBeVisible()
+  await goHome(page)
+  await openManagement(page, 'Product Master')
+  await expect(page.getByTestId('product-row')).toHaveCount(2)
 })

@@ -14,10 +14,9 @@ export const columns = {
   Customer: ['Name', 'Place', 'Phone', 'Telugu Name', 'Telugu Place', 'Remarks']
 }
 export type Master = keyof typeof columns
-export type MasterMode = 'Import' | 'Update'
 // null means the column was omitted. An empty cell in a supplied column clears the field.
 export type MasterRow = { row: number; values: (string | null)[] }
-export type MasterFile = { master: Master; mode: MasterMode; rows: MasterRow[] }
+export type MasterFile = { master: Master; rows: MasterRow[] }
 type Entry = CreateCustomerInput | CreateProductInput
 type ReviewedRow = { id: number | null; input: Entry; changes: string[] }
 
@@ -34,7 +33,7 @@ export function masterValues(entry: Entry): (string | number | null)[] {
 }
 
 export function reviewMaster(
-  { master, mode, rows }: MasterFile,
+  { master, rows }: MasterFile,
   existing: (Customer | Product)[]
 ): {
   ready: ReviewedRow[]
@@ -51,7 +50,7 @@ export function reviewMaster(
     const key = name.toLowerCase()
     const match = byName.get(key)
     const label = 'Row ' + row + ' · ' + name
-    if (seen.has(key) || (match && mode !== 'Update')) {
+    if (seen.has(key)) {
       skipped.push(label)
       continue
     }

@@ -49,6 +49,14 @@ test('park Purchase Draft → other work → resume → finish; inventory waits 
   await expect(page.getByTestId('inventory-row').filter({ hasText: 'Urad Dal' })).toContainText('0')
   await goHome(page)
 
+  // There are no finished transactions, but flushing must leave this Draft usable.
+  await openManagement(page, 'Product Master')
+  await page.getByRole('button', { name: 'Flush' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Entries kept for saved Drafts · 1')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await goHome(page)
+
   // Resume from Home — cart restores parked state.
   const resume = page.locator('[data-testid^="draft-resume-"]').first()
   await resume.click()

@@ -28,6 +28,8 @@ _Avoid_: Stock-on-hand (as a stored value), inventory table, balance.
 
 ### Master data (survives Rollover)
 
+**Flush** permanently removes entries from the selected Product Master or Customer Master before the first transaction of a Business Day. It includes entries hidden by filters. It keeps Products with positive or negative Opening Stock and any entries used by saved Drafts.
+
 **Product Master**:
 The catalog of things the shop can sell. Survives Rollover unchanged. Each entry is a single SKU identified by its name.
 

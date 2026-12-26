@@ -15,7 +15,6 @@ import {
   masterValues,
   type reviewMaster,
   type Master,
-  type MasterMode,
   type MasterRow
 } from '@shared/master-import'
 import { showToast } from '@/lib/toast'
@@ -23,7 +22,6 @@ import { showToast } from '@/lib/toast'
 const { master } = defineProps<{ master: Master }>()
 const headers = columns[master]
 const commit = useMasterImport()
-const mode = ref<MasterMode>('Import')
 const open = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -88,9 +86,8 @@ async function select(event: Event): Promise<void> {
       actual[i - 1] = cell.text.trim().toLowerCase()
     })
     const indices = headers.map((name) => actual.indexOf(name.toLowerCase()) + 1)
-    const required = mode.value === 'Update' ? 1 : master === 'Product' ? 3 : 2
     if (
-      indices.slice(0, required).includes(0) ||
+      !indices[0] ||
       actual.some((name) => !headers.some((h) => h.toLowerCase() === name)) ||
       new Set(actual).size !== actual.length
     ) {
@@ -108,7 +105,7 @@ async function select(event: Event): Promise<void> {
       return
     }
     rows.value = data
-    preview.value = await previewMaster({ master, mode: mode.value, rows: data })
+    preview.value = await previewMaster({ master, rows: data })
   } catch {
     error.value = 'Could not read this file. Choose an Excel workbook (.xlsx).'
   } finally {
@@ -119,11 +116,12 @@ async function save(): Promise<void> {
   busy.value = true
   try {
     await commit(
-      { master, mode: mode.value, rows: rows.value },
+      { master, rows: rows.value },
       ready.value.map((item) => item.id)
     )
-    const updates = mode.value === 'Update' ? ' · Updated ' + updated.value : ''
-    showToast('Added ' + added.value + updates + ' · Skipped ' + preview.value?.skipped.length)
+    showToast(
+      `Added ${added.value} · Updated ${updated.value} · Skipped ${preview.value?.skipped.length}`
+    )
     open.value = false
   } catch {
     error.value = 'Nothing was saved. Choose the file again to refresh the preview.'
@@ -131,8 +129,7 @@ async function save(): Promise<void> {
     busy.value = false
   }
 }
-function begin(action: MasterMode): void {
-  mode.value = action
+function begin(): void {
   filename.value = ''
   open.value = true
   preview.value = undefined
@@ -150,21 +147,16 @@ function toggle(value: boolean): void {
     @click="download('export')"
     >Export</Button
   >
-  <Button variant="outline" :disabled="busy" @click="begin('Import')">Import</Button>
-  <Button variant="outline" :disabled="busy" @click="begin('Update')">Update</Button>
+  <Button variant="outline" :disabled="busy" @click="begin">Import</Button>
   <Dialog :open="open" @update:open="toggle">
     <DialogContent class="max-h-[95vh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
-        <DialogTitle>{{ mode }} {{ master }}s</DialogTitle>
+        <DialogTitle>Import {{ master }}s</DialogTitle>
         <DialogDescription>
           Choose an Excel file (.xlsx). Vajra reads the {{ master }} sheet if present, otherwise the
-          first sheet.
-          <template v-if="mode === 'Update'">
-            For existing entries, include Name and the columns to change. Blank cells clear optional
-            values. Omitted columns keep their values.
-          </template>
-          <template v-else>Existing names are skipped.</template>
-          Repeated names are skipped.
+          first sheet. Matching names update existing entries. Include Name and the columns to
+          change. Blank cells clear optional values. Omitted columns keep their values. Repeated
+          names are skipped.
         </DialogDescription>
       </DialogHeader>
       <div class="rounded-lg bg-muted p-4 text-sm">
@@ -198,9 +190,8 @@ function toggle(value: boolean): void {
       <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
       <template v-if="preview">
         <p class="font-semibold">
-          <template v-if="mode === 'Update'">{{ added }} new · {{ updated }} to update</template>
-          <template v-else>{{ ready.length }} ready</template> ·
-          {{ preview.skipped.length }} skipped · {{ preview.errors.length }} errors
+          {{ added }} new · {{ updated }} to update · {{ preview.skipped.length }} skipped ·
+          {{ preview.errors.length }} errors
         </p>
         <div class="max-h-56 overflow-auto rounded-md border text-sm">
           <p v-for="message in preview.errors" :key="message" class="p-2 text-destructive">
@@ -211,10 +202,7 @@ function toggle(value: boolean): void {
             :key="item.name"
             class="flex justify-between gap-4 border-t p-2 wrap-anywhere"
           >
-            <strong
-              ><template v-if="mode === 'Update'">{{ id === null ? 'Add' : 'Update' }} · </template
-              >{{ item.name }}</strong
-            >
+            <strong>{{ id === null ? 'Add' : 'Update' }} · {{ item.name }}</strong>
             <div v-if="changes.length" class="text-right">
               <p v-for="change in changes" :key="change">{{ change }}</p>
             </div>
@@ -234,9 +222,7 @@ function toggle(value: boolean): void {
         <Button
           :disabled="busy || !!error || !ready.length || !!preview?.errors.length"
           @click="save"
-          >{{
-            busy ? 'Working…' : (mode === 'Update' ? 'Save ' : 'Import ') + ready.length
-          }}</Button
+          >{{ busy ? 'Working…' : 'Import ' + ready.length }}</Button
         >
       </DialogFooter>
     </DialogContent>

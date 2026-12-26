@@ -1,4 +1,4 @@
-import type { MasterFile } from './master-import'
+import type { Master, MasterFile } from './master-import'
 /**
  * Typed IPC API surface.
  *
@@ -46,9 +46,20 @@ export type EodExportResult = { ok: true; path: string } | { ok: false; error: s
 /** Result of saving the current print sheet(s) as a PDF (main process, ADR-0012). */
 export type SavePdfResult = { ok: true; path: string } | { ok: false; error: string }
 
+export interface MasterFlushPreview {
+  master: Master
+  dayId: number
+  targets: number[]
+  keptForStock: number
+  keptForDrafts: number
+}
+
 export interface VajraApi {
-  // ── Customers ──────────────────────────────────────────────
+  previewMasterFlush(master: Master): Promise<MasterFlushPreview>
+  flushMaster(reviewed: MasterFlushPreview): Promise<void>
   importMaster(file: MasterFile, targets: (number | null)[]): Promise<void>
+
+  // ── Customers ──────────────────────────────────────────────
   listCustomers(): Promise<Customer[]>
   createCustomer(input: CreateCustomerInput): Promise<Customer>
   updateCustomer(id: number, input: UpdateCustomerInput): Promise<Customer>
@@ -136,6 +147,8 @@ export interface VajraApi {
  * Using a const object keeps channel strings in one place.
  */
 export const IPC = {
+  previewMasterFlush: 'master:preview-flush',
+  flushMaster: 'master:flush',
   importMaster: 'master:import',
   listCustomers: 'customer:list',
   createCustomer: 'customer:create',
