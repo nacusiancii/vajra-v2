@@ -3,7 +3,6 @@ import type { Locator, Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import {
   assertPdfGeometry,
-  dismissAutoPicker,
   findPrintedPdf,
   goHome,
   openManagement,
@@ -100,8 +99,8 @@ test('cash sale invoice shows bilingual customer and product names, mobile, comp
   // Switch from default walk-in to Customer Master with Telugu.
   await page.getByTestId('sale-counterparty-mode').click()
   await page.getByRole('option', { name: 'Customer Master' }).click()
-  await dismissAutoPicker(page)
-  await page.getByTestId('sale-customer').click()
+  await expect(page.getByTestId('sale-customer')).toBeFocused()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
   await page.getByPlaceholder(/Type a customer name/).fill('Ravi')
   await page.getByRole('option', { name: new RegExp(CUSTOMER_EN) }).click()
 

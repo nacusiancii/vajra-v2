@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
+import { goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
 
 /**
  * High-value Draft path: park an unfinished Sale, do other work, resume, finish.
@@ -9,7 +9,6 @@ import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct
 
 async function purchaseStock(page: Page): Promise<void> {
   await page.getByTestId('open-credit-purchase').click()
-  await dismissAutoPicker(page)
   // Cart opens with one blank goods row — no Add Line needed to start.
   await pickCartProduct(page, 'Moong Dal')
   await page.getByTestId('cart-rate').fill('5000')
@@ -87,7 +86,8 @@ test('Save Draft blocked without counterparty', async ({ page }) => {
   await expect(page.getByTestId('sale-counterparty-mode')).toContainText('Walk in')
   await page.getByTestId('sale-counterparty-mode').click()
   await page.getByRole('option', { name: 'Customer Master' }).click()
-  await dismissAutoPicker(page)
+  await expect(page.getByTestId('sale-customer')).toBeFocused()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
   await expect(page.getByTestId('sale-save-draft')).toBeVisible()
   // Customer Master selected but no customer picked — save must fail clearly.
   await page.getByTestId('sale-save-draft').click()

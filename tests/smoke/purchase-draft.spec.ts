@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
+import { goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
 
 /**
  * High-value Purchase Draft path: park unfinished Purchase, other work, resume, finish.
@@ -23,7 +23,6 @@ test('park Purchase Draft → other work → resume → finish; inventory waits 
 
   // Start a Cash Purchase for a walk-in supplier, park mid-entry.
   await page.getByTestId('open-cash-purchase').click()
-  await dismissAutoPicker(page)
   await expect(page.getByTestId('purchase-save-draft')).toBeVisible()
   await page.getByTestId('purchase-counterparty-mode').click()
   await page.getByRole('option', { name: 'Walk in' }).click()
@@ -79,7 +78,6 @@ test('Save Purchase Draft blocked without counterparty', async ({ page }) => {
 
   await seedProduct(page, { name: 'Urad Dal' })
   await page.getByTestId('open-cash-purchase').click()
-  await dismissAutoPicker(page)
   await expect(page.getByTestId('purchase-save-draft')).toBeVisible()
   await page.getByTestId('purchase-save-draft').click()
   await expect(page.getByTestId('purchase-error')).toBeVisible()

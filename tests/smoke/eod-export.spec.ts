@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { dismissAutoPicker, openManagement, pickCartProduct, seedProduct } from './helpers'
+import { openManagement, pickCartProduct, seedProduct } from './helpers'
 import ExcelJS from 'exceljs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,7 +19,6 @@ import path from 'node:path'
 async function creditPurchase(page: Page): Promise<void> {
   await page.getByTestId('open-credit-purchase').click()
   await expect(page.getByTestId('purchase-page')).toHaveAttribute('data-mode', 'credit')
-  await dismissAutoPicker(page)
   await pickCartProduct(page, 'Toor Dal')
   await page.getByTestId('cart-rate').fill('6000')
   await page.getByTestId('cart-qty').fill('5')

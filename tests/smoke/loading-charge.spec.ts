@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
+import { goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
 
 /**
  * End-to-end Loading Charge flow with weight breakpoints.
@@ -35,7 +35,6 @@ async function purchaseBulk(
 ): Promise<void> {
   // Credit Purchase from Home — stock-in with no drawer impact.
   await page.getByTestId('open-credit-purchase').click()
-  await dismissAutoPicker(page)
   // Cart opens with one blank goods row — no Add Line needed to start.
   await pickCartProduct(page, productName)
   await page.getByTestId('cart-rate').fill(rate)

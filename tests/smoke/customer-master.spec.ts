@@ -67,7 +67,14 @@ test.describe('Customer Master', () => {
 
     await page.getByTestId('add-customer-btn').click()
     await page.getByTestId('customer-name-input').fill('Suresh Babu')
-    await page.getByTestId('customer-place-combobox').fill('Vijayawada')
+    // Place combobox stays closed on focus even when places exist; opens only after typing a match.
+    const placeInput = page.getByTestId('customer-place-combobox')
+    await placeInput.click()
+    await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
+    await placeInput.fill('Gun')
+    await expect(page.locator('[data-slot="popover-content"]')).toContainText('Guntur')
+    await placeInput.fill('Vijayawada')
+    await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
     await page.getByTestId('customer-submit').click()
     await expect(page.getByText('2 customers')).toBeVisible()
 

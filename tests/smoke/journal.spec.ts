@@ -233,6 +233,9 @@ test('Rollover hides the date editor, names Journals, and wipes them', async ({ 
 test('typing a Customer name without picking does not attach an id', async ({ page }) => {
   await seedCustomer(page, { name: 'Ravi', place: 'Guntur' })
   await openJournal(page)
+  // Journal party input stays closed on focus/click until the user types filter text.
+  await page.getByTestId('journal-debit-name').click()
+  await expect(page.getByTestId('journal-debit-name-option')).toHaveCount(0)
   await page.getByTestId('journal-debit-name').fill('Ravi')
   await expect(page.getByTestId('journal-debit-name-option')).toBeVisible()
   await page.getByTestId('journal-debit-name').press('Enter')
