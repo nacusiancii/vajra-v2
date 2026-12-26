@@ -256,10 +256,10 @@ const total = computed(() =>
 const cashDue = computed(() => Math.max(total.value - (upiCollected.value ?? 0), 0))
 
 /**
- * Customer-facing face fields for Sale Invoice / Credit Voucher (ADR-0003).
- * Master → Telugu when present, else English. Walk-in → English on the Sale.
- * Product lines prefer Telugu and fall back to English. Phone stays English
- * from Customer Master / walk-in as today (CONTEXT / #77).
+ * Customer-facing face fields for Quotation / Credit Voucher (ADR-0003).
+ * Customer & product names render bilingual (`English / Telugu`) when a distinct
+ * Telugu name is set, else English alone. Place is Telugu-first with English
+ * fallback. Walk-in sales stay English. Phone comes from Customer Master or walk-in.
  */
 const finishedInvoiceCustomer = computed(() => {
   const t = finished.value
@@ -656,7 +656,11 @@ watch(
                 </div>
                 <div class="grid gap-2">
                   <Label>Phone</Label>
-                  <Input v-model="walkinPhone" placeholder="Optional" />
+                  <Input
+                    v-model="walkinPhone"
+                    placeholder="Optional"
+                    data-testid="sale-walkin-phone"
+                  />
                 </div>
               </div>
             </div>

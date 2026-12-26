@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { expect, type Page } from '@playwright/test'
 
 /**
@@ -106,4 +108,46 @@ export async function dismissAutoPicker(page: Page): Promise<void> {
   await expect(content).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(content).toHaveCount(0)
+}
+
+/**
+ * Find the single PDF in `printDir` ending with `suffix` (independent of how
+ * the on-screen serial is formatted vs. the saved filename).
+ */
+export function findPrintedPdf(
+  printDir: string,
+  suffix: '_quotation.pdf' | '_voucher.pdf'
+): string {
+  const matches = fs.readdirSync(printDir).filter((name) => name.endsWith(suffix))
+  expect(matches).toHaveLength(1)
+  return path.join(printDir, matches[0])
+}
+
+/**
+ * Assert exact page count and 10 cm × 21 cm MediaBox dimensions (in pt) on every
+ * page of a Chromium-saved PDF (ADR-0012).
+ */
+export function assertPdfGeometry(
+  pdfPath: string,
+  expectedPages: number,
+  orientation: 'upright' | 'landscape'
+): void {
+  const pdf = fs.readFileSync(pdfPath, 'latin1')
+  expect(pdf.startsWith('%PDF')).toBe(true)
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(expectedPages)
+  const boxes = [
+    ...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*\]/g)
+  ]
+  expect(boxes).toHaveLength(expectedPages)
+  // 100 mm × 210 mm = 283.46 × 595.28 pt; Chromium rounds to whole pixels (~282.96 × ~594.96).
+  const [minW, maxW, minH, maxH] =
+    orientation === 'upright' ? [282, 284, 594, 596] : [594, 596, 282, 284]
+  for (const [, wStr, hStr] of boxes) {
+    const w = Number(wStr)
+    const h = Number(hStr)
+    expect(w).toBeGreaterThanOrEqual(minW)
+    expect(w).toBeLessThanOrEqual(maxW)
+    expect(h).toBeGreaterThanOrEqual(minH)
+    expect(h).toBeLessThanOrEqual(maxH)
+  }
 }

@@ -91,13 +91,15 @@ function formula(line: VoucherLine): string {
     data-testid="voucher-front"
   >
     <!-- Tear-off stub: stays with the shop's book -->
-    <div class="voucher-stub space-y-1.5 p-[5mm]" data-testid="voucher-stub">
+    <div class="voucher-stub space-y-1 px-[4.5mm] py-[4mm]" data-testid="voucher-stub">
       <p>
         No <span class="font-semibold tabular-nums">{{ transactionId ?? '—' }}</span>
       </p>
-      <p>వ్రాసి యిచ్చినవారు: {{ customerName }}</p>
-      <p>గ్రామం: {{ place.trim() || '—' }}</p>
-      <p>తేది: {{ displayDate }}</p>
+      <p class="break-words">వ్రాసి యిచ్చినవారు: {{ customerName }}</p>
+      <p class="break-words">గ్రామం: {{ place.trim() || '—' }}</p>
+      <p>
+        తేది: <span data-testid="voucher-stub-date">{{ displayDate }}</span>
+      </p>
       <p>
         మొత్తం: <span class="font-semibold tabular-nums">{{ formatRupees(total) }}</span>
       </p>
@@ -107,8 +109,8 @@ function formula(line: VoucherLine): string {
     <div class="voucher-perforation" />
 
     <!-- The voucher the customer signs: three blocks spread over the height -->
-    <div class="flex min-w-0 flex-1 flex-col justify-between p-[5mm] text-[11px]">
-      <div class="space-y-1">
+    <div class="flex min-w-0 flex-1 flex-col justify-between px-[5mm] py-[4mm] text-[11px]">
+      <div class="space-y-0.5 leading-tight">
         <div class="flex items-baseline justify-between gap-2">
           <span
             >No
@@ -117,25 +119,25 @@ function formula(line: VoucherLine): string {
             }}</span></span
           >
           <span class="text-base font-bold">చేవుత్తరము</span>
-          <span
+          <span class="shrink-0 tabular-nums"
             >తేది <span data-testid="voucher-date">{{ displayDate }}</span></span
           >
         </div>
-        <p>
+        <p class="break-words">
           వ్రాయించుకున్నవారు:
           <span class="font-semibold" data-testid="voucher-company">{{
             companyName.trim() || '—'
           }}</span>
         </p>
-        <p>
+        <p class="break-words">
           వ్రాసి యిచ్చినవారు:
           <span class="font-semibold" data-testid="voucher-customer">{{ customerName }}</span>
         </p>
-        <p class="flex gap-8">
-          <span
+        <p class="flex flex-wrap gap-x-8 gap-y-0.5">
+          <span class="break-words"
             >గ్రామం: <span data-testid="voucher-place">{{ place.trim() || '—' }}</span></span
           >
-          <span
+          <span class="shrink-0"
             >ఫోన్ నం.:
             <span class="tabular-nums" data-testid="voucher-phone">{{
               phone.trim() || '—'
@@ -145,7 +147,7 @@ function formula(line: VoucherLine): string {
       </div>
 
       <!-- The pad's printed sentence, word for word; amount and words sit inside it. -->
-      <p class="text-[12px] leading-[1.8]" data-testid="voucher-interest">
+      <p class="text-[11px] leading-[1.55]" data-testid="voucher-interest">
         ఈ రోజు నా / మా వ్యాపార అభివృద్ధి నిమిత్తం నీ తావున అప్పుగా తీసుకున్న రొఖ్ఖం రూ.
         <span class="font-bold tabular-nums" data-testid="voucher-amount">{{
           formatRupees(total)
@@ -153,17 +155,18 @@ function formula(line: VoucherLine): string {
         అక్షరముల
         <span class="font-semibold" data-testid="voucher-words">{{ amountWords }}</span>
         ఇచ్చినారు గనుక నాకు / మాకు ముట్టినవి. ఇందుకు వడ్డీ నెల 1కి రూ. 100కి రూ.
-        {{ interestText }} లు చొప్పున యిచ్చే పద్ధతిలో మీ ఖాతాకు జమ వ్రాయించగల వారము.
+        <span class="whitespace-nowrap">{{ interestText }}</span> లు చొప్పున యిచ్చే పద్ధతిలో మీ
+        ఖాతాకు జమ వ్రాయించగల వారము.
       </p>
 
       <div class="flex items-end justify-between gap-3">
-        <p class="text-sm">
+        <p class="shrink-0 text-sm">
           రూ. <span class="font-bold tabular-nums">{{ formatRupees(total) }}</span>
         </p>
         <!-- QR says what it is: a UPI payment to the shop, nothing else. -->
-        <div v-if="qr" class="flex items-center gap-2">
+        <div v-if="qr" class="flex min-w-0 items-center gap-2">
           <svg
-            class="size-[20mm] shrink-0"
+            class="size-[19mm] shrink-0"
             :viewBox="`-2 -2 ${qr.size + 4} ${qr.size + 4}`"
             shape-rendering="crispEdges"
             data-testid="voucher-qr"
@@ -171,14 +174,14 @@ function formula(line: VoucherLine): string {
             <rect x="-2" y="-2" :width="qr.size + 4" :height="qr.size + 4" fill="white" />
             <path :d="qr.d" fill="black" />
           </svg>
-          <div class="text-[10px] leading-snug" data-testid="voucher-qr-caption">
+          <div class="min-w-0 text-[9.5px] leading-snug" data-testid="voucher-qr-caption">
             <p class="font-semibold">చెల్లించుటకు స్కాన్ చేయండి</p>
             <p>Scan to pay by UPI</p>
             <p>PhonePe · Google Pay · Paytm</p>
-            <p class="font-semibold">{{ upiId.trim() }}</p>
+            <p class="break-all font-semibold">{{ upiId.trim() }}</p>
           </div>
         </div>
-        <p class="text-right">
+        <p class="shrink-0 text-right" data-testid="voucher-signature">
           ..............................................<br />
           సంతకం
         </p>
@@ -188,22 +191,23 @@ function formula(line: VoucherLine): string {
 
   <div
     v-else
-    class="voucher-sheet flex bg-white text-[10px] leading-snug text-black"
+    class="voucher-sheet flex bg-white text-[9.5px] leading-tight text-black"
     data-testid="voucher-back"
   >
     <!-- Behind the voucher: the chosen products -->
-    <div class="min-w-0 flex-1 p-[5mm]">
-      <p class="text-center font-semibold">
-        {{ transactionId ?? '—' }} · {{ customerName }} · {{ displayDate }}
+    <div class="min-w-0 flex-1 px-[5mm] py-[4mm]">
+      <p class="break-words text-center font-semibold">
+        {{ transactionId ?? '—' }} · {{ customerName }} ·
+        <span data-testid="voucher-back-date">{{ displayDate }}</span>
       </p>
       <div class="my-1.5 border-t border-black" />
       <div
         v-for="(line, idx) in lines"
         :key="idx"
-        class="flex justify-between gap-2 border-b border-dashed border-black/40 py-0.5 last:border-0"
+        class="flex items-baseline justify-between gap-2 border-b border-dashed border-black/40 py-0.5 last:border-0"
         data-testid="voucher-line"
       >
-        <span class="min-w-0 truncate font-medium">{{ line.productName }}</span>
+        <span class="min-w-0 break-words font-medium">{{ line.productName }}</span>
         <span class="shrink-0 tabular-nums"
           >{{ formula(line) }} = {{ formatRupees(line.lineTotal) }}</span
         >
@@ -219,7 +223,7 @@ function formula(line: VoucherLine): string {
       <div v-if="discountAmount" class="flex justify-between" data-testid="voucher-discount">
         <span>Discount</span><span class="tabular-nums">−{{ formatRupees(discountAmount) }}</span>
       </div>
-      <div class="flex justify-between text-sm font-bold" data-testid="voucher-total">
+      <div class="flex justify-between text-xs font-bold" data-testid="voucher-total">
         <span>Total</span><span class="tabular-nums">{{ formatRupees(total) }}</span>
       </div>
     </div>
