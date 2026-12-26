@@ -518,6 +518,8 @@ export interface DrawerSummary {
   upiNet: number
   /** Goods sold on credit — sum of Sale `creditAmount` (customer owes us), paise. */
   creditSales: number
+  /** Live (non-voided) Credit Sales — one Credit Voucher given out per live Credit Sale. */
+  creditVoucherCount: number
   /** Goods bought on credit — sum of Purchase `creditAmount` (we owe supplier), paise. */
   creditPurchases: number
 }
@@ -537,6 +539,7 @@ export function summariseDrawer(txns: Txn[]): DrawerSummary {
     cashNet: 0,
     upiNet: 0,
     creditSales: 0,
+    creditVoucherCount: 0,
     creditPurchases: 0
   }
   for (const t of txns) {
@@ -545,7 +548,10 @@ export function summariseDrawer(txns: Txn[]): DrawerSummary {
     s.upiIn += t.upiIn
     s.cashOut += t.cashOut
     s.upiOut += t.upiOut
-    if (t.type === 'SA') s.creditSales += t.creditAmount
+    if (t.type === 'SA') {
+      s.creditSales += t.creditAmount
+      if (t.saleMode === 'credit') s.creditVoucherCount += 1
+    }
     if (t.type === 'PU') s.creditPurchases += t.creditAmount
   }
   s.cashNet = s.cashIn - s.cashOut

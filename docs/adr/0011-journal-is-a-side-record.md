@@ -6,7 +6,7 @@ Cashiers need a **Journal**: a note for the open Business Day with an optional *
 
 A Journal lives in its own SQLite table, scoped to the open Business Day, separate from the transactional ledger (`txn` / `txn_line`). It is **not** a `TxnType` and does not receive a `JO` transaction-ID code (ADR-0009). Display serial is `J{seq}` / `J{seq}.{rev}` on `v2` Business Days (`J-{seq}` / `J-{seq}.{rev}` on legacy `v1` days until Rollover) — a Journal serial, not a transaction ID. Storage and successor pointers use the integer primary key.
 
-**Edit** is Void+Successor on the Journal table (same cashier word as ADR-0007, same chain mechanics: live tip only; already-voided rows cannot be edited). **Cancel** (Delete) voids the live tip without a successor. That exception is Journal-only because Journals are notes, not projection inputs; transactional rows still never void without a successor (ADR-0007 is not relaxed).
+**Edit** is Void+Successor on the Journal table (same cashier word as ADR-0007, same chain mechanics: live tip only; already-voided rows cannot be edited). **Delete** (Cancel) voids the live tip without a successor and requires the same Settings delete password as transactional Delete (ADR-0007 amendment).
 
 Approving Rollover wipes Journals with the day's transactional data (ADR-0001). They do not survive into the next Business Day. Journals are exported on their own `Journals` sheet (live rows) and `Audit` sheet (voided/cancelled rows) in the End of Day Report (ADR-0006), never as columns on `Sales & Purchases` or `Receipts & Payments`. Because Journals are now part of the End of Day Report and wiped at Rollover, every Journal write (`create`, `edit`, `cancel`) bumps `business_day.ledger_generation` so Approve Rollover stays gated until a fresh export includes the latest Journal state.
 
@@ -20,6 +20,6 @@ We chose a side-record over a `JO` `TxnType` so two parties and two unmatched am
 
 - Do not add `'JO'` to `TxnType` / `txn.type` CHECK / `formatTxnId`.
 - Journal writes (`create`, `edit`, `cancel`) bump `business_day.ledger_generation` atomically so Rollover cannot wipe unexported Journals.
-- Journal Cancel does not introduce void-without-successor for Sale/Purchase/Receipt/Payment/Expense/Income/Stock Transfer.
+- Journal Delete shares the Settings delete-password gate with transactional Delete (ADR-0007 amendment).
 - Hybrid Customer FKs are `ON DELETE SET NULL` and out of `customerHasReferences`.
 - Empty-day startDate is blocked when any Journal row exists, including voided.

@@ -260,18 +260,27 @@ describe('summariseDrawer (paise)', () => {
     }
   }
 
-  it('sums drawer columns and credit faces in paise', () => {
+  it('sums drawer columns, credit faces, and live credit voucher count in paise', () => {
     const s = summariseDrawer([
-      stub({ type: 'SA', voided: false, cashIn: 50_000, creditAmount: 0 }),
-      stub({ type: 'SA', voided: false, cashIn: 0, creditAmount: 120_000 }),
-      stub({ type: 'PU', voided: false, cashOut: 10_000, creditAmount: 80_000 }),
+      stub({ type: 'SA', saleMode: 'cash', voided: false, cashIn: 50_000, creditAmount: 0 }),
+      stub({ type: 'SA', saleMode: 'credit', voided: false, cashIn: 0, creditAmount: 120_000 }),
+      stub({ type: 'SA', saleMode: 'credit', voided: false, cashIn: 0, creditAmount: 30_000 }),
+      stub({
+        type: 'PU',
+        saleMode: 'credit',
+        voided: false,
+        cashOut: 10_000,
+        creditAmount: 80_000
+      }),
       stub({ type: 'RE', voided: false, cashIn: 5_000 }),
-      stub({ type: 'SA', voided: true, cashIn: 999_999, creditAmount: 999_999 })
+      stub({ type: 'SA', saleMode: 'credit', voided: true, cashIn: 0, creditAmount: 999_999 }),
+      stub({ type: 'SA', saleMode: 'cash', voided: true, cashIn: 999_999, creditAmount: 0 })
     ])
     expect(s.cashIn).toBe(55_000)
     expect(s.cashOut).toBe(10_000)
     expect(s.cashNet).toBe(45_000)
-    expect(s.creditSales).toBe(120_000)
+    expect(s.creditSales).toBe(150_000)
+    expect(s.creditVoucherCount).toBe(2)
     expect(s.creditPurchases).toBe(80_000)
   })
 })

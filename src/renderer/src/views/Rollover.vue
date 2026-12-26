@@ -314,6 +314,13 @@ function approve(): void {
         <div class="rounded-md border p-3">
           <p class="text-xs uppercase text-muted-foreground">Credit Sales</p>
           <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.creditSales) }}</p>
+          <p
+            class="mt-0.5 text-xs text-muted-foreground tabular-nums"
+            data-testid="rollover-credit-vouchers"
+          >
+            {{ drawer.creditVoucherCount }}
+            {{ drawer.creditVoucherCount === 1 ? 'voucher' : 'vouchers' }}
+          </p>
         </div>
         <div class="rounded-md border p-3">
           <p class="text-xs uppercase text-muted-foreground">Credit Purchases</p>

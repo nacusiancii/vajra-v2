@@ -6,18 +6,33 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import NumericField from '@/components/NumericField.vue'
-import { useSettingsQuery, useUpdateSettings } from '@/queries/operations'
+import {
+  useHasDeletePasswordQuery,
+  useSetDeletePassword,
+  useSettingsQuery,
+  useUpdateSettings
+} from '@/queries/operations'
+import { userFacingError } from '@/lib/utils'
 import { loadingChargeForKg, type AppSettings, type LoadingChargeRules } from '@domain/settings'
 import { gToKg, kgToG, type BagSizeG } from '@domain/units'
 import { formatBagKg, formatRupees } from '@/lib/format'
 
 const { data: settings } = useSettingsQuery()
 const updateSettings = useUpdateSettings()
+const hasDeletePasswordQuery = useHasDeletePasswordQuery()
+const hasDeletePassword = computed(() => hasDeletePasswordQuery.data.value === true)
+const setDeletePassword = useSetDeletePassword()
 
 const draft = ref<AppSettings | null>(null)
 /** New bag size typed in kg (cashier unit). */
 const newBagSizeKg = ref<number | null>(null)
 const saved = ref(false)
+
+const currentDeletePassword = ref('')
+const newDeletePassword = ref('')
+const confirmDeletePassword = ref('')
+const deletePasswordError = ref<string | null>(null)
+const deletePasswordSaved = ref(false)
 
 /** Test weight in kg — uses in-form (unsaved) breakpoints. */
 const testWeightKg = ref<number | null>(null)
@@ -113,6 +128,41 @@ function save(): void {
       setTimeout(() => (saved.value = false), 2000)
     }
   })
+}
+
+function saveDeletePassword(): void {
+  deletePasswordError.value = null
+  deletePasswordSaved.value = false
+  if (hasDeletePassword.value && !currentDeletePassword.value) {
+    deletePasswordError.value = 'Enter your current delete password.'
+    return
+  }
+  if (!newDeletePassword.value.trim()) {
+    deletePasswordError.value = 'Enter a new delete password.'
+    return
+  }
+  if (newDeletePassword.value !== confirmDeletePassword.value) {
+    deletePasswordError.value = 'New passwords do not match.'
+    return
+  }
+  setDeletePassword.mutate(
+    {
+      currentPassword: hasDeletePassword.value ? currentDeletePassword.value : undefined,
+      newPassword: newDeletePassword.value
+    },
+    {
+      onSuccess: () => {
+        currentDeletePassword.value = ''
+        newDeletePassword.value = ''
+        confirmDeletePassword.value = ''
+        deletePasswordSaved.value = true
+        setTimeout(() => (deletePasswordSaved.value = false), 2500)
+      },
+      onError: (err) => {
+        deletePasswordError.value = userFacingError(err, 'Could not save delete password')
+      }
+    }
+  )
 }
 </script>
 
@@ -368,5 +418,93 @@ function save(): void {
       <Button data-testid="settings-save" @click="save">Save Settings</Button>
       <span v-if="saved" class="text-sm text-green-600" data-testid="settings-saved">Saved</span>
     </div>
+
+    <section class="space-y-3 rounded-lg border p-4" data-testid="delete-password-section">
+      <div>
+        <h2 class="font-semibold">Delete Password</h2>
+        <p v-if="hasDeletePasswordQuery.isLoading.value" class="text-sm text-muted-foreground">
+          Checking delete password...
+        </p>
+        <p
+          v-else-if="hasDeletePasswordQuery.isError.value"
+          class="text-sm text-destructive"
+          data-testid="delete-password-error"
+        >
+          Could not check delete password status.
+        </p>
+        <p v-else class="text-sm text-muted-foreground" data-testid="delete-password-status">
+          <template v-if="hasDeletePassword">
+            A delete password is set. Required before deleting any transaction or Journal.
+          </template>
+          <template v-else>
+            No delete password is set. Deleting transactions or Journals stays disabled until you
+            set one.
+          </template>
+        </p>
+      </div>
+      <form
+        v-if="!hasDeletePasswordQuery.isLoading.value && !hasDeletePasswordQuery.isError.value"
+        class="space-y-3"
+        @submit.prevent="saveDeletePassword"
+      >
+        <div v-if="hasDeletePassword" class="grid gap-1.5">
+          <Label for="delete-password-current">Current password</Label>
+          <Input
+            id="delete-password-current"
+            v-model="currentDeletePassword"
+            type="password"
+            autocomplete="current-password"
+            class="max-w-xs"
+            data-testid="delete-password-current"
+          />
+        </div>
+        <div class="grid gap-1.5">
+          <Label for="delete-password-new">New password</Label>
+          <Input
+            id="delete-password-new"
+            v-model="newDeletePassword"
+            type="password"
+            autocomplete="new-password"
+            class="max-w-xs"
+            data-testid="delete-password-new"
+          />
+        </div>
+        <div class="grid gap-1.5">
+          <Label for="delete-password-confirm">Confirm new password</Label>
+          <Input
+            id="delete-password-confirm"
+            v-model="confirmDeletePassword"
+            type="password"
+            autocomplete="new-password"
+            class="max-w-xs"
+            data-testid="delete-password-confirm"
+          />
+        </div>
+        <p
+          v-if="deletePasswordError"
+          class="text-sm text-destructive"
+          data-testid="delete-password-error"
+        >
+          {{ deletePasswordError }}
+        </p>
+        <div class="flex items-center gap-3">
+          <Button
+            type="submit"
+            variant="outline"
+            data-testid="delete-password-save"
+            :disabled="setDeletePassword.isPending.value"
+          >
+            {{ hasDeletePassword ? 'Update Password' : 'Set Password' }}
+          </Button>
+          <span
+            v-if="deletePasswordSaved"
+            class="text-sm text-green-600"
+            data-testid="delete-password-saved"
+          >
+            Password saved
+          </span>
+        </div>
+      </form>
+    </section>
   </div>
 </template>

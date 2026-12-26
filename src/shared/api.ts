@@ -54,6 +54,11 @@ export interface MasterFlushPreview {
   keptForDrafts: number
 }
 
+export interface SetDeletePasswordInput {
+  currentPassword?: string
+  newPassword: string
+}
+
 export interface VajraApi {
   previewMasterFlush(master: Master): Promise<MasterFlushPreview>
   flushMaster(reviewed: MasterFlushPreview): Promise<void>
@@ -111,6 +116,8 @@ export interface VajraApi {
   editStockTransfer(id: string, input: CreateStockTransferInput): Promise<Txn>
   createMoneyTxn(type: MoneyTxnType, input: CreateMoneyTxnInput): Promise<Txn>
   editMoneyTxn(id: string, type: MoneyTxnType, input: CreateMoneyTxnInput): Promise<Txn>
+  /** Void a live transaction without a replacement; requires the Settings delete password. */
+  voidTransaction(id: string, password: string): Promise<void>
 
   // ── Drafts (ADR-0010 — outside the ledger) ─────────────────
   /** List Drafts for the open Business Day; optional type filter (SA / PU). */
@@ -124,11 +131,14 @@ export interface VajraApi {
   getJournal(id: number): Promise<Journal | null>
   createJournal(input: CreateJournalInput): Promise<Journal>
   editJournal(id: number, input: CreateJournalInput): Promise<Journal>
-  cancelJournal(id: number): Promise<void>
+  /** Void a live Journal without a replacement; requires the Settings delete password. */
+  cancelJournal(id: number, password: string): Promise<void>
 
   // ── Settings ───────────────────────────────────────────────
   getSettings(): Promise<AppSettings>
   updateSettings(settings: AppSettings): Promise<AppSettings>
+  hasDeletePassword(): Promise<boolean>
+  setDeletePassword(input: SetDeletePasswordInput): Promise<void>
 
   // ── End of Day Report (silent main-process write) ──────────
   /** Write a built `.xlsx` buffer under the export folder (no save dialog). */
@@ -183,6 +193,7 @@ export const IPC = {
   editStockTransfer: 'txn:editStockTransfer',
   createMoneyTxn: 'txn:createMoney',
   editMoneyTxn: 'txn:editMoney',
+  voidTransaction: 'txn:void',
 
   listDrafts: 'draft:list',
   getDraft: 'draft:get',
@@ -197,6 +208,8 @@ export const IPC = {
 
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
+  hasDeletePassword: 'settings:hasDeletePassword',
+  setDeletePassword: 'settings:setDeletePassword',
 
   exportEodReport: 'eod:exportReport',
 

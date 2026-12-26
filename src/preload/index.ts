@@ -42,6 +42,7 @@ const api: VajraApi = {
   editStockTransfer: (id, input) => ipcRenderer.invoke(IPC.editStockTransfer, id, input),
   createMoneyTxn: (type, input) => ipcRenderer.invoke(IPC.createMoneyTxn, type, input),
   editMoneyTxn: (id, type, input) => ipcRenderer.invoke(IPC.editMoneyTxn, id, type, input),
+  voidTransaction: (id, password) => ipcRenderer.invoke(IPC.voidTransaction, id, password),
 
   listDrafts: (type) => ipcRenderer.invoke(IPC.listDrafts, type),
   getDraft: (id) => ipcRenderer.invoke(IPC.getDraft, id),
@@ -52,10 +53,12 @@ const api: VajraApi = {
   getJournal: (id) => ipcRenderer.invoke(IPC.getJournal, id),
   createJournal: (input) => ipcRenderer.invoke(IPC.createJournal, input),
   editJournal: (id, input) => ipcRenderer.invoke(IPC.editJournal, id, input),
-  cancelJournal: (id) => ipcRenderer.invoke(IPC.cancelJournal, id),
+  cancelJournal: (id, password) => ipcRenderer.invoke(IPC.cancelJournal, id, password),
 
   getSettings: () => ipcRenderer.invoke(IPC.getSettings),
   updateSettings: (settings) => ipcRenderer.invoke(IPC.updateSettings, settings),
+  hasDeletePassword: () => ipcRenderer.invoke(IPC.hasDeletePassword),
+  setDeletePassword: (input) => ipcRenderer.invoke(IPC.setDeletePassword, input),
 
   exportEodReport: (input) => ipcRenderer.invoke(IPC.exportEodReport, input),
   savePdf: (filename) => ipcRenderer.invoke(IPC.savePdf, filename)

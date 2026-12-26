@@ -163,6 +163,20 @@ export function useEditMoneyTxn(): UseMutationReturnType<
   })
 }
 
+export function useVoidTransaction(): UseMutationReturnType<
+  void,
+  Error,
+  { id: string; password: string },
+  unknown
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, password }: { id: string; password: string }) =>
+      window.api.voidTransaction(id, password),
+    onSuccess: () => invalidateAll(qc)
+  })
+}
+
 // ── Drafts (outside the ledger — only invalidate the drafts list) ────────────
 
 function invalidateDrafts(qc: ReturnType<typeof useQueryClient>): void {

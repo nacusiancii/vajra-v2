@@ -4,7 +4,11 @@
  * (better-sqlite3 is Electron-native — no in-process DB in vitest.)
  */
 import { describe, it, expect } from 'vitest'
-import { normalizeLoadingCharge } from '../../../src/main/repositories/settings-repo'
+import {
+  hashDeletePassword,
+  normalizeLoadingCharge,
+  verifyDeletePasswordHash
+} from '../../../src/main/repositories/settings-repo'
 
 describe('SettingsRepo / normalizeLoadingCharge', () => {
   it('sorts breakpoints ascending and accepts valid rules', () => {
@@ -59,5 +63,25 @@ describe('SettingsRepo / normalizeLoadingCharge', () => {
         aboveLastPaise: 0
       })
     ).toThrow(/upToKg/)
+  })
+})
+
+describe('SettingsRepo / delete password hashing', () => {
+  it('hashes with distinct random salts and verifies matching password only', () => {
+    const h1 = hashDeletePassword('shop-secret')
+    const h2 = hashDeletePassword('shop-secret')
+    expect(h1).not.toBe(h2)
+    expect(h1).not.toContain('shop-secret')
+    expect(verifyDeletePasswordHash('shop-secret', h1)).toBe(true)
+    expect(verifyDeletePasswordHash('shop-secret', h2)).toBe(true)
+    expect(verifyDeletePasswordHash('wrong-secret', h1)).toBe(false)
+    expect(verifyDeletePasswordHash('', h1)).toBe(false)
+  })
+
+  it('rejects empty or whitespace-only passwords and malformed stored hashes', () => {
+    expect(() => hashDeletePassword('')).toThrow(/password/i)
+    expect(() => hashDeletePassword('   ')).toThrow(/password/i)
+    expect(verifyDeletePasswordHash('abc', 'plaintext')).toBe(false)
+    expect(verifyDeletePasswordHash('abc', 'scrypt:deadbeef:not-hex')).toBe(false)
   })
 })
