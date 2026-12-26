@@ -99,12 +99,16 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
 
   // Rollover leaves a zero Opening Stock row for Rice. Only Toor Dal carries stock.
   await openManagement(page, 'Product Master')
+  const dal = page.getByTestId('product-row').filter({ hasText: 'Toor Dal' })
+  await dal.getByTestId('delete-product-btn').click()
+  await expect(page.getByTestId('delete-product-error')).toContainText('Opening Stock')
   await flush.click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('Products kept with non-zero Opening Stock · 1')
   await dialog.getByRole('button', { name: 'Delete 1' }).click()
   await expect(page.getByTestId('product-row')).toHaveCount(1)
-  await expect(page.getByTestId('product-row')).toContainText('Toor Dal')
+  await expect(dal).toBeVisible()
+  await expect(page.getByTestId('delete-product-error')).toBeHidden()
   await goHome(page)
 
   // New day: ledger empty, Opening Stock = 8.

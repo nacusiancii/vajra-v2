@@ -93,6 +93,11 @@ function handleDelete(id: number): void {
     }
   })
 }
+
+function handleFlushed(): void {
+  deleteError.value = null
+  store.resetFilters()
+}
 </script>
 
 <template>
@@ -109,7 +114,7 @@ function handleDelete(id: number): void {
         </p>
       </div>
       <div class="flex gap-2">
-        <MasterFlush master="Product" @flushed="store.resetFilters" />
+        <MasterFlush master="Product" @flushed="handleFlushed" />
         <MasterImport master="Product" />
         <Button data-testid="add-product-btn" @click="store.openCreateDialog()">
           <Plus class="mr-2 size-4" />
