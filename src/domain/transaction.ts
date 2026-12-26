@@ -26,6 +26,8 @@ export const TXN_TYPE_LABELS: Record<TxnType, string> = {
 
 export type SaleMode = 'cash' | 'credit'
 export type TxnLineSide = 'single' | 'source' | 'target'
+/** Transaction/Journal serial numbering scheme per Business Day (ADR-0009, ADR-0013). */
+export type SerialScheme = 'v1' | 'v2'
 
 // ── Read models (returned by the repository) ─────────────────────────────────
 
@@ -109,6 +111,11 @@ export interface BusinessDay {
   status: 'open' | 'closed'
   openedAt: string
   closedAt: string | null
+  /**
+   * Serial numbering scheme active for this Business Day ('v1' legacy or 'v2' new prefixes).
+   * Migrated v7 open days stay 'v1' until Rollover; fresh v8 days and post-Rollover days open 'v2'.
+   */
+  serialScheme?: SerialScheme
   /**
    * Monotonic watermark for the open day's exportable records.
    * Bumped on every finished txn create / Edit void-successor (sales, purchases,
@@ -281,9 +288,40 @@ export function dateToDDMMYYYY(isoDate: string): string {
   return `${d}${m}${y}`
 }
 
-/** Cash/Credit letter in the transaction ID (SA and PU only). */
+/** Legacy v1 stored transaction IDs always start with `<2-letter-code>-`. */
+const V1_TXN_ID_RE = /^(?:SA|PU|RE|PA|EX|IN|ST)-/
+
+/** Trailing `-DDMMYYYY` date suffix on stored transaction IDs. */
+const TRAILING_DATE_RE = /-\d{8}$/
+
+/** Cash/Credit letter in legacy v1 transaction IDs (SA and PU only). */
 export function saleModeCode(mode: SaleMode): 'C' | 'R' {
   return mode === 'cash' ? 'C' : 'R'
+}
+
+/** True when a stored transaction ID uses the legacy v1 format (`SA-C-1-DDMMYYYY`, `RE-4-DDMMYYYY`, …). */
+export function isV1TxnId(id: string): boolean {
+  return V1_TXN_ID_RE.test(id)
+}
+
+/** v2 serial prefix for each transaction type (and Cash/Credit mode on SA/PU). */
+function v2Prefix(type: TxnType, mode: SaleMode | null | undefined): string {
+  switch (type) {
+    case 'SA':
+      return mode === 'credit' ? 'CS' : 'S'
+    case 'PU':
+      return mode === 'credit' ? 'CP' : 'P'
+    case 'RE':
+      return 'R'
+    case 'PA':
+      return 'PMT'
+    case 'IN':
+      return 'I'
+    case 'EX':
+      return 'E'
+    case 'ST':
+      return 'ST'
+  }
 }
 
 export interface FormatTxnIdArgs {
@@ -295,35 +333,68 @@ export interface FormatTxnIdArgs {
   rev?: number
   /** Business Day start date YYYY-MM-DD. */
   startDate: string
+  /** Serial scheme; defaults to 'v2'. */
+  scheme?: SerialScheme
 }
 
 /**
- * Build the transaction ID: `TT[-MODE]-SEQ[.REV]-DDMMYYYY`.
- * One identifier for storage, UI, invoice, voucher, and successor pointers (ADR-0009).
+ * Build the stored transaction ID (retains `-DDMMYYYY` so PDF filenames never collide across days):
+ * - v2 (default): `PREFIXSEQ[.REV]-DDMMYYYY` (e.g. `S1-26122026`, `CS3.1-26122026`, `PMT1-26122026`)
+ * - v1 (legacy):  `TT[-MODE]-SEQ[.REV]-DDMMYYYY` (e.g. `SA-C-20-18072026`, `RE-4-18072026`)
+ * One identifier for storage, successor pointers, and PDF filenames (ADR-0009).
  */
 export function formatTxnId(args: FormatTxnIdArgs): string {
-  const { type, mode, seq, rev = 0, startDate } = args
-  const modePart = (type === 'SA' || type === 'PU') && mode != null ? `-${saleModeCode(mode)}` : ''
+  const { type, mode, seq, rev = 0, startDate, scheme = 'v2' } = args
   const seqPart = rev > 0 ? `${seq}.${rev}` : String(seq)
-  return `${type}${modePart}-${seqPart}-${dateToDDMMYYYY(startDate)}`
+  const datePart = dateToDDMMYYYY(startDate)
+  if (scheme === 'v1') {
+    const modePart =
+      (type === 'SA' || type === 'PU') && mode != null ? `-${saleModeCode(mode)}` : ''
+    return `${type}${modePart}-${seqPart}-${datePart}`
+  }
+  return `${v2Prefix(type, mode)}${seqPart}-${datePart}`
 }
 
 /**
- * Compact day-local serial for lists: `C-20`, `C-20.1`, `R-3`, or `4` / `4.1` for types without mode.
+ * Compact day-local serial for lists and UI:
+ * - v2: `S1`, `S1.1`, `CS3`, `P1`, `CP2`, `R4`, `PMT1`, `I1`, `E1`, `ST1`
+ * - v1 (detected from `t.id` matching legacy format or explicit `scheme: 'v1'`): `C-20`, `C-20.1`, `R-3`, `4`
  * Derived only from stored fields — never a second source of truth.
  */
 export function displayTxnSerial(
-  t: Pick<Txn, 'type' | 'seq' | 'rev' | 'saleMode'> | FormatTxnIdArgs
+  t:
+    | (Pick<Txn, 'type' | 'seq' | 'rev' | 'saleMode'> & { id?: string; scheme?: SerialScheme })
+    | FormatTxnIdArgs
 ): string {
   const seq = t.seq
   const rev = 'rev' in t && t.rev != null ? t.rev : 0
   const seqPart = rev > 0 ? `${seq}.${rev}` : String(seq)
   const mode = 'saleMode' in t ? t.saleMode : (t.mode ?? null)
   const type = t.type
-  if ((type === 'SA' || type === 'PU') && mode != null) {
-    return `${saleModeCode(mode)}-${seqPart}`
+  const scheme: SerialScheme =
+    'scheme' in t && t.scheme != null
+      ? t.scheme
+      : 'id' in t && typeof t.id === 'string' && isV1TxnId(t.id)
+        ? 'v1'
+        : 'v2'
+  if (scheme === 'v1') {
+    if ((type === 'SA' || type === 'PU') && mode != null) {
+      return `${saleModeCode(mode)}-${seqPart}`
+    }
+    return seqPart
   }
-  return seqPart
+  return `${v2Prefix(type, mode)}${seqPart}`
+}
+
+/**
+ * Date-free serial for printed Quotation, Credit Voucher, and short references
+ * (strips trailing `-DDMMYYYY` from stored `txn.id`).
+ * - v2: `S1-26122026` → `S1`, `CS1.1-26122026` → `CS1.1`
+ * - v1: `SA-C-1-26122026` → `SA-C-1`, `SA-R-3.1-26122026` → `SA-R-3.1`
+ */
+export function printedTxnSerial(t: string | Pick<Txn, 'id'>): string {
+  const id = typeof t === 'string' ? t : t.id
+  return id.replace(TRAILING_DATE_RE, '')
 }
 
 // ── Stock delta + Inventory projection (ADR-0005) ────────────────────────────

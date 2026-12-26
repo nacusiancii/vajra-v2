@@ -102,9 +102,12 @@ describe('CreateJournalSchema', () => {
 })
 
 describe('displayJournalSerial', () => {
-  it('is J-{seq} on rev 0 and J-{seq}.{rev} after Edit', () => {
-    expect(displayJournalSerial({ seq: 1, rev: 0 })).toBe('J-1')
-    expect(displayJournalSerial({ seq: 1, rev: 1 })).toBe('J-1.1')
+  it('is J{seq} / J{seq}.{rev} on v2 (default) and J-{seq} / J-{seq}.{rev} on legacy v1', () => {
+    expect(displayJournalSerial({ seq: 1, rev: 0 })).toBe('J1')
+    expect(displayJournalSerial({ seq: 1, rev: 1 })).toBe('J1.1')
+    expect(displayJournalSerial({ seq: 1, rev: 0, serialScheme: 'v2' })).toBe('J1')
+    expect(displayJournalSerial({ seq: 1, rev: 0, serialScheme: 'v1' })).toBe('J-1')
+    expect(displayJournalSerial({ seq: 1, rev: 1, serialScheme: 'v1' })).toBe('J-1.1')
   })
 })
 

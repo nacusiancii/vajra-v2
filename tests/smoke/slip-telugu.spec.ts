@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import {
@@ -123,11 +124,18 @@ test('cash sale invoice shows bilingual customer and product names, mobile, comp
   await expect(page.getByTestId('slip-place')).not.toHaveText(PLACE_EN)
 
   // ADR-0012: Print & finish saves one 10 × 21 cm upright page per copy (two by default).
+  // Printed serial is date-free (`S1`); saved PDF filename retains stored txn.id (`S1-DDMMYYYY_quotation.pdf`).
+  await expect(page.getByTestId('sale-number')).toHaveText('S1')
+  const printedSerial = await page.getByTestId('sale-number').innerText()
   await page.getByTestId('slip-done').click()
   await expect(page.getByTestId('home-page')).toBeVisible()
   await expect(page.getByTestId('toast')).toContainText('Saved PDF to')
   const printDir = (await electronApp.evaluate(() => process.env.VAJRA_PRINT_DIR)) as string
-  assertPdfGeometry(findPrintedPdf(printDir, '_quotation.pdf'), 2, 'upright')
+  const quotationPdf = findPrintedPdf(printDir, '_quotation.pdf')
+  expect(path.basename(quotationPdf)).toMatch(
+    new RegExp(`^${printedSerial}-\\d{8}_quotation\\.pdf$`)
+  )
+  assertPdfGeometry(quotationPdf, 2, 'upright')
 })
 
 test('walk-in cash sale invoice shows walk-in mobile, company name, and bilingual product lines without blank overflow pages', async ({

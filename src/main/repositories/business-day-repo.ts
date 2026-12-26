@@ -8,6 +8,7 @@ import {
   type InventoryRow,
   type ProjectionMovement,
   type ProjectionProduct,
+  type SerialScheme,
   type TxnType
 } from '../../domain/transaction'
 
@@ -17,6 +18,7 @@ interface DayRow {
   status: 'open' | 'closed'
   opened_at: string
   closed_at: string | null
+  serial_scheme: SerialScheme
   ledger_generation: number
   last_export_generation: number | null
 }
@@ -28,6 +30,7 @@ function rowToDay(row: DayRow): BusinessDay {
     status: row.status,
     openedAt: row.opened_at,
     closedAt: row.closed_at,
+    serialScheme: row.serial_scheme,
     ledgerGeneration: row.ledger_generation,
     lastExportGeneration: row.last_export_generation
   }
@@ -46,7 +49,7 @@ export class BusinessDayRepo {
       .get() as DayRow | undefined
     if (!row) {
       // Defensive: getDb() bootstraps one, but never hand back nothing.
-      this.db.prepare(`INSERT INTO business_day (start_date) VALUES (date('now'))`).run()
+      this.db.prepare(`INSERT INTO business_day (start_date) VALUES (?)`).run(localToday())
       return this.current()
     }
     return rowToDay(row)
@@ -201,7 +204,7 @@ export class BusinessDayRepo {
         .run(day.id)
 
       const next = this.db
-        .prepare(`INSERT INTO business_day (start_date) VALUES (?)`)
+        .prepare(`INSERT INTO business_day (start_date, serial_scheme) VALUES (?, 'v2')`)
         .run(startDate)
       const nextId = Number(next.lastInsertRowid)
 

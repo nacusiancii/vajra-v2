@@ -84,7 +84,7 @@ test('records a Journal on Transactions & Records without touching the ledger', 
   await expect(page.getByTestId('txn-row')).toHaveCount(0)
 
   const row = page.getByTestId('journal-row')
-  await expect(row).toContainText('J-1')
+  await expect(row).toContainText('J1')
   await expect(row).toContainText('Journal')
   await expect(row).toContainText('Ravi')
   await expect(row).toContainText('Dr')
@@ -132,12 +132,12 @@ test('Journal writes lock Rollover until re-exported and appear on EOD Report; v
   const wbAfterCreate = await exportAndReadWorkbook(page, exportDir)
   const jSheet1 = wbAfterCreate.getWorksheet('Journals')
   expect(jSheet1).toBeDefined()
-  expect(jSheet1!.getCell(4, 2).value).toBe('J-1')
+  expect(jSheet1!.getCell(4, 2).value).toBe('J1')
   expect(jSheet1!.getCell(4, 3).value).toBe('Ravi')
   expect(jSheet1!.getCell(4, 4).value).toBe(100)
   expect(jSheet1!.getCell(5, 2).value).toBe('Journals total')
 
-  // Editing the Journal locks Rollover again and creates J-1.1.
+  // Editing the Journal locks Rollover again and creates J1.1.
   await goHome(page)
   await openManagement(page, 'Transactions')
   await page.getByTestId('journal-edit').click()
@@ -151,8 +151,8 @@ test('Journal writes lock Rollover until re-exported and appear on EOD Report; v
   await openManagement(page, 'Transactions')
   const rows = page.getByTestId('journal-row')
   await expect(rows).toHaveCount(2)
-  await expect(page.getByRole('cell', { name: 'J-1.1', exact: true })).toBeVisible()
-  await expect(page.getByText('voided → J-1.1')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'J1.1', exact: true })).toBeVisible()
+  await expect(page.getByText('voided → J1.1')).toBeVisible()
   await expect(page.getByTestId('journal-edit')).toHaveCount(1)
   await expect(page.getByTestId('journal-delete')).toHaveCount(1)
 
@@ -170,12 +170,12 @@ test('Journal writes lock Rollover until re-exported and appear on EOD Report; v
   await expect(page.getByTestId('rollover-approve-open')).toBeDisabled()
   const wbAfterEdit = await exportAndReadWorkbook(page, exportDir)
   const jSheet2 = wbAfterEdit.getWorksheet('Journals')!
-  expect(jSheet2.getCell(4, 2).value).toBe('J-1.1')
+  expect(jSheet2.getCell(4, 2).value).toBe('J1.1')
   expect(jSheet2.getCell(4, 3).value).toBe('Kumar')
   expect(jSheet2.getCell(4, 4).value).toBe(200)
   const audit2 = wbAfterEdit.getWorksheet('Audit')!
-  expect(audit2.getCell(2, 2).value).toBe('J-1')
-  expect(audit2.getCell(2, 5).value).toBe('J-1.1')
+  expect(audit2.getCell(2, 2).value).toBe('J1')
+  expect(audit2.getCell(2, 5).value).toBe('J1.1')
 
   // Cancelling the live Journal locks Rollover again; drawer stays ₹0.00.
   await goHome(page)
@@ -185,7 +185,7 @@ test('Journal writes lock Rollover until re-exported and appear on EOD Report; v
   await expect(page.getByTestId('journal-delete-dialog')).toBeHidden()
   await expect(page.getByTestId('journal-edit')).toHaveCount(0)
   await expect(page.getByTestId('journal-delete')).toHaveCount(0)
-  await expect(page.getByText('voided → J-1.1')).toBeVisible()
+  await expect(page.getByText('voided → J1.1')).toBeVisible()
   await expect(page.getByText('voided', { exact: true })).toBeVisible()
 
   const drawer = page.getByTestId('drawer-summary')
@@ -199,7 +199,7 @@ test('Journal writes lock Rollover until re-exported and appear on EOD Report; v
   const jSheet3 = wbAfterCancel.getWorksheet('Journals')!
   expect(jSheet3.rowCount).toBe(3)
   const audit3 = wbAfterCancel.getWorksheet('Audit')!
-  expect(audit3.getCell(3, 2).value).toBe('J-1.1')
+  expect(audit3.getCell(3, 2).value).toBe('J1.1')
   expect(audit3.getCell(3, 5).value).toBe('cancelled')
 })
 

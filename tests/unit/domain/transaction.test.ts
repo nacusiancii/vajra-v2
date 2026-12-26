@@ -4,6 +4,7 @@ import {
   displayTxnSerial,
   formatTxnId,
   lineStockDelta,
+  printedTxnSerial,
   projectInventory,
   summariseDrawer,
   type ProjectionMovement,
@@ -12,33 +13,123 @@ import {
 } from '@domain/transaction'
 
 describe('formatTxnId (ADR-0009)', () => {
-  it('builds TT[-MODE]-SEQ[.REV]-DDMMYYYY without zero-padding', () => {
-    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 20, startDate: '2026-07-18' })).toBe(
-      'SA-C-20-18072026'
+  it('builds v2 PREFIXSEQ[.REV]-DDMMYYYY by default for every transaction type and mode', () => {
+    const startDate = '2026-12-26'
+    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 1, startDate })).toBe('S1-26122026')
+    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 1, rev: 1, startDate })).toBe(
+      'S1.1-26122026'
     )
+    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 1, rev: 2, startDate })).toBe(
+      'S1.2-26122026'
+    )
+    expect(formatTxnId({ type: 'SA', mode: 'credit', seq: 3, startDate })).toBe('CS3-26122026')
+    expect(formatTxnId({ type: 'SA', mode: 'credit', seq: 3, rev: 1, startDate })).toBe(
+      'CS3.1-26122026'
+    )
+    expect(formatTxnId({ type: 'PU', mode: 'cash', seq: 1, startDate })).toBe('P1-26122026')
+    expect(formatTxnId({ type: 'PU', mode: 'credit', seq: 2, startDate })).toBe('CP2-26122026')
+    expect(formatTxnId({ type: 'RE', seq: 4, startDate })).toBe('R4-26122026')
+    expect(formatTxnId({ type: 'PA', seq: 1, startDate })).toBe('PMT1-26122026')
+    expect(formatTxnId({ type: 'IN', seq: 1, startDate })).toBe('I1-26122026')
+    expect(formatTxnId({ type: 'EX', seq: 1, startDate })).toBe('E1-26122026')
+    expect(formatTxnId({ type: 'ST', seq: 1, startDate })).toBe('ST1-26122026')
+  })
+
+  it('preserves legacy v1 TT[-MODE]-SEQ[.REV]-DDMMYYYY when scheme is v1', () => {
     expect(
-      formatTxnId({ type: 'SA', mode: 'cash', seq: 20, rev: 1, startDate: '2026-07-18' })
+      formatTxnId({ type: 'SA', mode: 'cash', seq: 20, startDate: '2026-07-18', scheme: 'v1' })
+    ).toBe('SA-C-20-18072026')
+    expect(
+      formatTxnId({
+        type: 'SA',
+        mode: 'cash',
+        seq: 20,
+        rev: 1,
+        startDate: '2026-07-18',
+        scheme: 'v1'
+      })
     ).toBe('SA-C-20.1-18072026')
-    expect(formatTxnId({ type: 'SA', mode: 'credit', seq: 3, startDate: '2026-07-18' })).toBe(
-      'SA-R-3-18072026'
+    expect(
+      formatTxnId({ type: 'SA', mode: 'credit', seq: 3, startDate: '2026-07-18', scheme: 'v1' })
+    ).toBe('SA-R-3-18072026')
+    expect(
+      formatTxnId({ type: 'PU', mode: 'cash', seq: 1, startDate: '2026-07-18', scheme: 'v1' })
+    ).toBe('PU-C-1-18072026')
+    expect(
+      formatTxnId({ type: 'PU', mode: 'credit', seq: 2, startDate: '2026-07-18', scheme: 'v1' })
+    ).toBe('PU-R-2-18072026')
+    expect(formatTxnId({ type: 'RE', seq: 4, startDate: '2026-07-18', scheme: 'v1' })).toBe(
+      'RE-4-18072026'
     )
-    expect(formatTxnId({ type: 'PU', mode: 'cash', seq: 1, startDate: '2026-07-18' })).toBe(
-      'PU-C-1-18072026'
+    expect(formatTxnId({ type: 'PA', seq: 1, startDate: '2026-07-18', scheme: 'v1' })).toBe(
+      'PA-1-18072026'
     )
-    expect(formatTxnId({ type: 'RE', seq: 4, startDate: '2026-07-18' })).toBe('RE-4-18072026')
-    expect(formatTxnId({ type: 'ST', seq: 1, startDate: '2026-01-09' })).toBe('ST-1-09012026')
+    expect(formatTxnId({ type: 'EX', seq: 1, startDate: '2026-07-18', scheme: 'v1' })).toBe(
+      'EX-1-18072026'
+    )
+    expect(formatTxnId({ type: 'IN', seq: 1, startDate: '2026-07-18', scheme: 'v1' })).toBe(
+      'IN-1-18072026'
+    )
+    expect(formatTxnId({ type: 'ST', seq: 1, startDate: '2026-01-09', scheme: 'v1' })).toBe(
+      'ST-1-09012026'
+    )
   })
 
   it('dateToDDMMYYYY reorders the parts', () => {
     expect(dateToDDMMYYYY('2026-05-31')).toBe('31052026')
   })
 
-  it('displayTxnSerial is the day-local fragment cashiers read', () => {
-    expect(displayTxnSerial({ type: 'SA', seq: 20, rev: 0, saleMode: 'cash' })).toBe('C-20')
-    expect(displayTxnSerial({ type: 'SA', seq: 20, rev: 1, saleMode: 'cash' })).toBe('C-20.1')
-    expect(displayTxnSerial({ type: 'SA', seq: 3, rev: 0, saleMode: 'credit' })).toBe('R-3')
-    expect(displayTxnSerial({ type: 'RE', seq: 4, rev: 0, saleMode: null })).toBe('4')
-    expect(displayTxnSerial({ type: 'RE', seq: 4, rev: 2, saleMode: null })).toBe('4.2')
+  it('displayTxnSerial formats v2 serials with type prefixes by default', () => {
+    expect(
+      displayTxnSerial({ id: 'S1-26122026', type: 'SA', seq: 1, rev: 0, saleMode: 'cash' })
+    ).toBe('S1')
+    expect(
+      displayTxnSerial({ id: 'S1.1-26122026', type: 'SA', seq: 1, rev: 1, saleMode: 'cash' })
+    ).toBe('S1.1')
+    expect(
+      displayTxnSerial({ id: 'CS3-26122026', type: 'SA', seq: 3, rev: 0, saleMode: 'credit' })
+    ).toBe('CS3')
+    expect(displayTxnSerial({ type: 'PU', seq: 1, rev: 0, saleMode: 'cash' })).toBe('P1')
+    expect(displayTxnSerial({ type: 'PU', seq: 2, rev: 0, saleMode: 'credit' })).toBe('CP2')
+    expect(displayTxnSerial({ type: 'RE', seq: 4, rev: 0, saleMode: null })).toBe('R4')
+    expect(displayTxnSerial({ type: 'PA', seq: 1, rev: 0, saleMode: null })).toBe('PMT1')
+    expect(displayTxnSerial({ type: 'IN', seq: 1, rev: 0, saleMode: null })).toBe('I1')
+    expect(displayTxnSerial({ type: 'EX', seq: 1, rev: 0, saleMode: null })).toBe('E1')
+    expect(
+      displayTxnSerial({ id: 'ST1-26122026', type: 'ST', seq: 1, rev: 0, saleMode: null })
+    ).toBe('ST1')
+  })
+
+  it('displayTxnSerial preserves v1 format when detected from legacy id or explicit scheme', () => {
+    expect(
+      displayTxnSerial({ id: 'SA-C-20-18072026', type: 'SA', seq: 20, rev: 0, saleMode: 'cash' })
+    ).toBe('C-20')
+    expect(
+      displayTxnSerial({ id: 'SA-C-20.1-18072026', type: 'SA', seq: 20, rev: 1, saleMode: 'cash' })
+    ).toBe('C-20.1')
+    expect(
+      displayTxnSerial({ id: 'SA-R-3-18072026', type: 'SA', seq: 3, rev: 0, saleMode: 'credit' })
+    ).toBe('R-3')
+    expect(
+      displayTxnSerial({ id: 'RE-4-18072026', type: 'RE', seq: 4, rev: 0, saleMode: null })
+    ).toBe('4')
+    expect(
+      displayTxnSerial({ id: 'ST-1-18072026', type: 'ST', seq: 1, rev: 0, saleMode: null })
+    ).toBe('1')
+    expect(displayTxnSerial({ type: 'RE', seq: 4, rev: 2, saleMode: null, scheme: 'v1' })).toBe(
+      '4.2'
+    )
+  })
+
+  it('printedTxnSerial strips trailing -DDMMYYYY for both v2 and v1 ids', () => {
+    expect(printedTxnSerial('S1-26122026')).toBe('S1')
+    expect(printedTxnSerial('S1.1-26122026')).toBe('S1.1')
+    expect(printedTxnSerial({ id: 'CS3-26122026' })).toBe('CS3')
+    expect(printedTxnSerial({ id: 'CS3.1-26122026' })).toBe('CS3.1')
+    expect(printedTxnSerial('PMT1-26122026')).toBe('PMT1')
+    expect(printedTxnSerial('SA-C-1-26122026')).toBe('SA-C-1')
+    expect(printedTxnSerial({ id: 'SA-R-3.1-26122026' })).toBe('SA-R-3.1')
+    expect(printedTxnSerial('CS3')).toBe('CS3')
   })
 })
 

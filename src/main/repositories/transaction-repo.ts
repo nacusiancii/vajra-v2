@@ -9,6 +9,7 @@ import {
   type CreateStockTransferInput,
   type SaleLineInput,
   type SaleMode,
+  type SerialScheme,
   type Txn,
   type TxnLine,
   type TxnType
@@ -414,7 +415,8 @@ export class TransactionRepo {
         mode: saleMode,
         seq,
         rev,
-        startDate: day.startDate
+        startDate: day.startDate,
+        scheme: day.serialScheme
       })
       this.db
         .prepare(
@@ -568,14 +570,14 @@ export class TransactionRepo {
     return !!(row?.phone && row.phone.trim() !== '')
   }
 
-  private currentDay(): { id: number; startDate: string } {
+  private currentDay(): { id: number; startDate: string; serialScheme: SerialScheme } {
     const row = this.db
       .prepare(
-        `SELECT id, start_date FROM business_day WHERE status = 'open' ORDER BY id DESC LIMIT 1`
+        `SELECT id, start_date, serial_scheme FROM business_day WHERE status = 'open' ORDER BY id DESC LIMIT 1`
       )
-      .get() as { id: number; start_date: string } | undefined
+      .get() as { id: number; start_date: string; serial_scheme: SerialScheme } | undefined
     if (!row) throw new Error('No open Business Day')
-    return { id: row.id, startDate: row.start_date }
+    return { id: row.id, startDate: row.start_date, serialScheme: row.serial_scheme }
   }
 
   private currentDayId(): number {

@@ -1,5 +1,5 @@
 import { displayJournalSerial, type DayEntry } from '@domain/journal'
-import { displayTxnSerial, TXN_TYPE_LABELS } from '@domain/transaction'
+import { displayTxnSerial, printedTxnSerial, TXN_TYPE_LABELS } from '@domain/transaction'
 import { formatRupees } from './format'
 import { txnCounterparty } from './txn-edit'
 
@@ -56,7 +56,7 @@ export function dayListRow(entry: DayEntry): DayListRow {
       'Credit Purchase': t.type === 'PU' ? t.creditAmount : 0
     },
     voided: t.voided,
-    successor: t.successorId,
+    successor: t.successorId ? printedTxnSerial(t.successorId) : null,
     hasEdits: t.rev > 0 || t.successorId !== null
   }
 }

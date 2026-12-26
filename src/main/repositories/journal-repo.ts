@@ -7,11 +7,13 @@ import {
   type Journal,
   type JournalLeg
 } from '../../domain/journal'
+import type { SerialScheme } from '../../domain/transaction'
 
 interface JournalRow {
   id: number
   seq: number
   rev: number
+  serial_scheme: SerialScheme
   debit_name: string | null
   debit_amount: number | null
   debit_customer_id: number | null
@@ -27,8 +29,9 @@ interface JournalRow {
 }
 
 const JOURNAL_SELECT = `
-  SELECT j.*, s.seq AS successor_seq, s.rev AS successor_rev
+  SELECT j.*, s.seq AS successor_seq, s.rev AS successor_rev, d.serial_scheme AS serial_scheme
   FROM journal j
+  JOIN business_day d ON d.id = j.business_day_id
   LEFT JOIN journal s ON s.id = j.successor_id
 `
 
@@ -153,10 +156,12 @@ export class JournalRepo {
   }
 
   private hydrate(row: JournalRow): Journal {
+    const serialScheme: SerialScheme = row.serial_scheme ?? 'v2'
     return {
       id: row.id,
       seq: row.seq,
       rev: row.rev,
+      serialScheme,
       debit: hydrateLeg(row.debit_name, row.debit_amount, row.debit_customer_id),
       credit: hydrateLeg(row.credit_name, row.credit_amount, row.credit_customer_id),
       remarks: row.remarks,
@@ -164,16 +169,20 @@ export class JournalRepo {
       successorId: row.successor_id,
       successorSerial:
         row.successor_id != null && row.successor_seq != null
-          ? displayJournalSerial({ seq: row.successor_seq, rev: row.successor_rev ?? 0 })
+          ? displayJournalSerial({
+              seq: row.successor_seq,
+              rev: row.successor_rev ?? 0,
+              serialScheme
+            })
           : null,
       createdAt: row.created_at
     }
   }
 
   private currentDayId(): number {
-    const row = this.db.prepare(`SELECT id FROM business_day WHERE status = 'open'`).get() as
-      | { id: number }
-      | undefined
+    const row = this.db
+      .prepare(`SELECT id FROM business_day WHERE status = 'open' ORDER BY id DESC LIMIT 1`)
+      .get() as { id: number } | undefined
     if (!row) throw new Error('No open Business Day')
     return row.id
   }

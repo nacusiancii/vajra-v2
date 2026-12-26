@@ -137,7 +137,7 @@ export interface VajraApi {
   // ── Printing (PDF for now — ADR-0012) ──────────────────────
   /**
    * Save the window's print layout (`.print-root`) as a PDF in the prints folder
-   * and open it. `filename` is a basename such as `SA-C-3-22112026_quotation.pdf`.
+   * and open it. `filename` is a basename such as `S1-22112026_quotation.pdf`.
    */
   savePdf(filename: string): Promise<SavePdfResult>
 }

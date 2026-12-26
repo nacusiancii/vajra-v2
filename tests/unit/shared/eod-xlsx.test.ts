@@ -337,7 +337,7 @@ const journals: Journal[] = [
     debit: { name: 'Old Party', amount: 10_000, customerId: null },
     voided: true,
     successorId: 2,
-    successorSerial: 'J-1.1'
+    successorSerial: 'J1.1'
   }),
   stubJournal({
     id: 2,
@@ -656,10 +656,10 @@ describe('buildEodReportXlsx', () => {
     expect(header).toEqual([...JOURNALS_HEADERS])
 
     const rows = rowsText(ws, JOURNALS_HEADERS.length).filter((r) => r.some(Boolean))
-    // J-1.1 (seq 1, rev 1) first, then J-2 (seq 2, rev 0), then Journals total.
+    // J1.1 (seq 1, rev 1) first, then J2 (seq 2, rev 0), then Journals total.
     expect(rows.slice(0, 2)).toEqual([
-      ['23-05-2026', 'J-1.1', 'Ravi Traders', '300.00', '', '', 'debit only'],
-      ['23-05-2026', 'J-2', 'Suresh', '250.00', 'Ramesh', '150.00', 'rate adjustment']
+      ['23-05-2026', 'J1.1', 'Ravi Traders', '300.00', '', '', 'debit only'],
+      ['23-05-2026', 'J2', 'Suresh', '250.00', 'Ramesh', '150.00', 'rate adjustment']
     ])
     // Voided / cancelled journals excluded.
     expect(rows.some((r) => r[2] === 'Old Party' || r[4] === 'Cancelled Party')).toBe(false)
@@ -795,16 +795,16 @@ describe('buildEodReportXlsx', () => {
     expect(ws.getCell(4, 1).value).toBe('23-05-2026')
     expect(ws.getCell(4, 2).value).toBe('SA-C-3-23052026')
 
-    // Voided/cancelled Journals: J-1 (edited -> J-1.1) and J-3 (cancelled)
+    // Voided/cancelled Journals: J1 (edited -> J1.1) and J3 (cancelled)
     expect(ws.getCell(5, 1).value).toBe('23-05-2026')
-    expect(ws.getCell(5, 2).value).toBe('J-1')
-    expect(ws.getCell(5, 3).value).toBe('Journal J-1')
+    expect(ws.getCell(5, 2).value).toBe('J1')
+    expect(ws.getCell(5, 3).value).toBe('Journal J1')
     expect(ws.getCell(5, 4).value).toBeNull()
-    expect(ws.getCell(5, 5).value).toBe('J-1.1')
+    expect(ws.getCell(5, 5).value).toBe('J1.1')
 
     expect(ws.getCell(6, 1).value).toBe('23-05-2026')
-    expect(ws.getCell(6, 2).value).toBe('J-3')
-    expect(ws.getCell(6, 3).value).toBe('Journal J-3')
+    expect(ws.getCell(6, 2).value).toBe('J3')
+    expect(ws.getCell(6, 3).value).toBe('Journal J3')
     expect(ws.getCell(6, 4).value).toBeNull()
     expect(ws.getCell(6, 5).value).toBe('cancelled')
   })
