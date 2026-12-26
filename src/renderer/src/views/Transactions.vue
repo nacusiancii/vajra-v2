@@ -139,7 +139,7 @@ function confirmDelete(): void {
         <template v-if="related">
           <Button variant="outline" @click="related = null"> <ArrowLeft /> Back to list </Button>
           <span class="text-sm font-medium">
-            Related transactions · {{ related.type }} {{ related.serial }}
+            Edit history · {{ related.type }} {{ related.serial }}
           </span>
         </template>
         <template v-else>
@@ -225,8 +225,8 @@ function confirmDelete(): void {
                   variant="ghost"
                   size="icon-sm"
                   class="ml-1 align-middle text-muted-foreground"
-                  :aria-label="`Show related transactions for ${row.type} ${row.serial}`"
-                  title="Show related transactions (right-click row)"
+                  :aria-label="`Show edit history for ${row.type} ${row.serial}`"
+                  title="Show edit history (right-click row)"
                   @click="showRelated(row)"
                 >
                   <History />

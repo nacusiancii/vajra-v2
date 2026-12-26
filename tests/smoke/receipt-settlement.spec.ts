@@ -73,7 +73,7 @@ test('receipt cash + UPI + discount stores and edits round-trip', async ({ page 
   await party.clear()
 
   // Re-open the live receipt from its history and confirm the discount stuck.
-  await page.getByRole('button', { name: 'Show related transactions for Receipt 1.1' }).click()
+  await page.getByRole('button', { name: 'Show edit history for Receipt 1.1' }).click()
   await expect(page.getByTestId('txn-row')).toHaveCount(2)
   await expect(page.getByText('Less ₹100.00')).toBeVisible()
   await expect(page.getByText('Less ₹150.00')).toBeVisible()
