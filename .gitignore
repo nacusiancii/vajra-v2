@@ -46,6 +46,7 @@ screenshots/
 test-results/
 playwright-report/
 
-# Editor / OS
+# Editor / OS / Lint cache
 .DS_Store
 *.log
+.eslintcache
