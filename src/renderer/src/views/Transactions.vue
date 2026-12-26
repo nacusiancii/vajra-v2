@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Pencil, Trash2 } from '@lucide/vue'
+import { ArrowLeft, History, Pencil, Search, Trash2, X } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -20,42 +20,54 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table'
-import { useTransactionsQuery } from '@/queries/transactions'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
+import { dayListRow, MONEY_COLUMNS, relatedRows, type DayListRow } from '@/lib/day-list'
 import { useCancelJournal, useDayEntriesQuery } from '@/queries/journals'
 import { formatRupees } from '@/lib/format'
-import { txnCounterparty, txnEditPath } from '@/lib/txn-edit'
+import { txnEditPath } from '@/lib/txn-edit'
 import { userFacingError } from '@/lib/utils'
-import { displayTxnSerial, summariseDrawer, TXN_TYPE_LABELS, type Txn } from '@domain/transaction'
-import { displayJournalSerial, type DayEntry, type Journal } from '@domain/journal'
+import { summariseDrawer, type Txn } from '@domain/transaction'
+import { txnsFromDayEntries, type Journal } from '@domain/journal'
 
 const router = useRouter()
-const dayEntriesQuery = useDayEntriesQuery()
-const transactionsQuery = useTransactionsQuery()
+const { data: entries, isLoading } = useDayEntriesQuery()
 const cancelJournal = useCancelJournal()
+const drawer = computed(() => summariseDrawer(txnsFromDayEntries(entries.value ?? [])))
+const rows = computed(() => (entries.value ?? []).map(dayListRow))
+const types = computed(() => [...new Set(rows.value.map((row) => row.type))].sort())
+const type = ref('all')
+const party = ref('')
+const related = ref<DayListRow | null>(null)
 
-const entries = computed(() => dayEntriesQuery.data.value ?? [])
-const txns = computed(() => transactionsQuery.data.value ?? [])
-const drawer = computed(() => summariseDrawer(txns.value))
-const isLoading = computed(
-  () => dayEntriesQuery.isLoading.value || transactionsQuery.isLoading.value
-)
+const visibleRows = computed(() => {
+  // An edit can change the party or type. Show every version, then restore the filters.
+  if (related.value) return relatedRows(rows.value, related.value)
+  const search = party.value.trim().toLowerCase()
+  return rows.value.filter(
+    (row) =>
+      (type.value === 'all' || row.type === type.value) &&
+      (!search || row.parties.some(({ name }) => name.toLowerCase().includes(search)))
+  )
+})
+
+function clearFilters(): void {
+  type.value = 'all'
+  party.value = ''
+}
+
+function showRelated(row: DayListRow): void {
+  if (row.hasEdits && !related.value) related.value = row
+}
 
 const pendingDelete = ref<Journal | null>(null)
 const deleteError = ref<string | null>(null)
-
-/** Net cash + UPI a transaction moved through the drawer (signed). */
-function drawerImpact(t: Txn): number {
-  return t.cashIn + t.upiIn - t.cashOut - t.upiOut
-}
-
-function entryVoided(row: DayEntry): boolean {
-  return row.kind === 'txn' ? row.txn.voided : row.journal.voided
-}
-
-function journalParties(j: Journal): string {
-  if (j.debit && j.credit) return `${j.debit.name} · ${j.credit.name}`
-  return j.debit?.name ?? j.credit?.name ?? '—'
-}
 
 function editTxn(t: Txn): void {
   void router.push(txnEditPath(t))
@@ -94,11 +106,11 @@ function confirmDelete(): void {
   >
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Transactions &amp; Records</h1>
-      <p class="text-sm text-muted-foreground">Current Business Day transactions and records</p>
+      <p class="text-sm text-muted-foreground">Totals for the current Business Day</p>
     </div>
 
     <!-- Drawer summary -->
-    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="drawer-summary">
+    <div class="grid gap-3 sm:grid-cols-2 md:grid-cols-4" data-testid="drawer-summary">
       <div class="rounded-md border p-3">
         <p class="text-xs uppercase text-muted-foreground">Cash net</p>
         <p class="text-xl font-semibold tabular-nums">{{ formatRupees(drawer.cashNet) }}</p>
@@ -117,125 +129,164 @@ function confirmDelete(): void {
       </div>
     </div>
 
-    <!-- Day list -->
-    <div class="rounded-md border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead class="w-[60px]">No.</TableHead>
-            <TableHead>Type</TableHead>
-            <TableHead>Counterparty</TableHead>
-            <TableHead class="text-right">Amount</TableHead>
-            <TableHead class="text-right">Drawer</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead class="w-[96px] text-right">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <TableRow v-if="isLoading">
-            <TableCell :colspan="7" class="py-8 text-center text-muted-foreground"
-              >Loading...</TableCell
-            >
-          </TableRow>
-          <TableRow v-else-if="entries.length === 0">
-            <TableCell :colspan="7" class="py-8 text-center text-muted-foreground">
-              No entries yet today.
-            </TableCell>
-          </TableRow>
-          <template v-else>
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center gap-3">
+        <template v-if="related">
+          <Button variant="outline" @click="related = null"> <ArrowLeft /> Back to list </Button>
+          <span class="text-sm font-medium">
+            Related transactions · {{ related.type }} {{ related.serial }}
+          </span>
+        </template>
+        <template v-else>
+          <Select v-model="type">
+            <SelectTrigger aria-label="Filter by type" class="w-48">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All types</SelectItem>
+              <SelectItem v-for="label in types" :key="label" :value="label">{{
+                label
+              }}</SelectItem>
+            </SelectContent>
+          </Select>
+          <div class="relative w-72">
+            <Search
+              class="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground"
+            />
+            <Input
+              v-model="party"
+              type="search"
+              class="pl-9"
+              aria-label="Filter by party"
+              placeholder="Search by party"
+            />
+          </div>
+          <Button v-if="type !== 'all' || party" variant="ghost" size="sm" @click="clearFilters">
+            <X /> Clear filters
+          </Button>
+        </template>
+        <span
+          v-if="!isLoading"
+          class="ml-auto text-sm text-muted-foreground tabular-nums"
+          role="status"
+        >
+          {{ visibleRows.length }} of {{ rows.length }}
+          {{ rows.length === 1 ? 'entry' : 'entries' }}
+        </span>
+      </div>
+
+      <div class="rounded-md border">
+        <Table>
+          <TableHeader class="bg-muted/50">
+            <TableRow>
+              <TableHead class="pl-4">Type</TableHead>
+              <TableHead>S.No</TableHead>
+              <TableHead>Party</TableHead>
+              <TableHead v-for="column in MONEY_COLUMNS" :key="column" class="text-right">{{
+                column
+              }}</TableHead>
+              <TableHead class="w-24 pr-4 text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-if="isLoading || !visibleRows.length">
+              <TableCell :colspan="8" class="py-8 text-center text-muted-foreground">
+                <template v-if="isLoading">Loading...</template>
+                <template v-else-if="!rows.length">No entries yet today.</template>
+                <template v-else>No entries match these filters.</template>
+              </TableCell>
+            </TableRow>
             <TableRow
-              v-for="row in entries"
-              :key="row.id"
-              :data-testid="row.kind === 'txn' ? 'txn-row' : 'journal-row'"
-              :class="entryVoided(row) ? 'text-muted-foreground line-through' : ''"
+              v-for="row in visibleRows"
+              :key="row.entry.id"
+              :data-testid="row.entry.kind === 'txn' ? 'txn-row' : 'journal-row'"
+              :class="{ 'text-muted-foreground': row.voided }"
+              @contextmenu.prevent="showRelated(row)"
             >
-              <template v-if="row.kind === 'txn'">
-                <TableCell class="tabular-nums" data-testid="txn-serial">{{
-                  displayTxnSerial(row.txn)
-                }}</TableCell>
-                <TableCell>
-                  {{ TXN_TYPE_LABELS[row.txn.type] }}
-                  <Badge v-if="row.txn.saleMode === 'credit'" variant="outline" class="ml-1 text-xs"
-                    >credit</Badge
+              <TableCell class="pl-4 font-medium">
+                {{ row.type }}
+                <div v-if="row.voided">
+                  <Badge variant="secondary">{{
+                    row.successor ? `voided → ${row.successor}` : 'voided'
+                  }}</Badge>
+                </div>
+              </TableCell>
+              <TableCell class="tabular-nums" :aria-label="row.serial">
+                <span :data-testid="row.entry.kind === 'txn' ? 'txn-serial' : undefined">{{
+                  row.serial
+                }}</span>
+                <Button
+                  v-if="row.hasEdits && !related"
+                  variant="ghost"
+                  size="icon-sm"
+                  class="ml-1 align-middle text-muted-foreground"
+                  :aria-label="`Show related transactions for ${row.type} ${row.serial}`"
+                  title="Show related transactions (right-click row)"
+                  @click="showRelated(row)"
+                >
+                  <History />
+                </Button>
+              </TableCell>
+              <TableCell class="max-w-60 whitespace-normal wrap-anywhere">
+                <div v-for="(person, index) in row.parties" :key="index">
+                  {{ person.name }}
+                  <span
+                    v-if="person.detail"
+                    :class="{ 'line-through': row.voided }"
+                    class="block text-xs whitespace-nowrap text-muted-foreground"
+                    >{{ person.detail }}</span
                   >
-                </TableCell>
-                <TableCell>{{ txnCounterparty(row.txn) }}</TableCell>
-                <TableCell class="text-right tabular-nums">{{
-                  formatRupees(row.txn.total)
-                }}</TableCell>
-                <TableCell class="text-right tabular-nums">{{
-                  formatRupees(drawerImpact(row.txn))
-                }}</TableCell>
-                <TableCell>
-                  <Badge v-if="row.txn.voided" variant="secondary"
-                    >voided → {{ row.txn.successorId }}</Badge
-                  >
-                  <Badge v-else variant="outline" class="text-green-600">live</Badge>
-                </TableCell>
-                <TableCell class="text-right">
+                </div>
+              </TableCell>
+              <TableCell
+                v-for="column in MONEY_COLUMNS"
+                :key="column"
+                class="text-right tabular-nums"
+                :class="{ 'line-through': row.voided && row.amounts[column] }"
+              >
+                <template v-if="row.amounts[column]">{{
+                  formatRupees(row.amounts[column])
+                }}</template>
+                <span v-else class="text-muted-foreground/60">—</span>
+              </TableCell>
+              <TableCell class="pr-2 text-right">
+                <template v-if="!row.voided">
                   <Button
-                    v-if="!row.txn.voided"
+                    v-if="row.entry.kind === 'txn'"
                     variant="ghost"
-                    size="icon"
+                    size="icon-sm"
                     data-testid="txn-edit"
-                    @click="editTxn(row.txn)"
+                    :aria-label="`Edit ${row.type} ${row.serial}`"
+                    @click="editTxn(row.entry.txn)"
                   >
-                    <Pencil class="size-4" />
+                    <Pencil />
                   </Button>
-                </TableCell>
-              </template>
-              <template v-else>
-                <TableCell class="tabular-nums">{{ displayJournalSerial(row.journal) }}</TableCell>
-                <TableCell>
-                  <Badge variant="outline">Journal</Badge>
-                </TableCell>
-                <TableCell>{{ journalParties(row.journal) }}</TableCell>
-                <TableCell class="text-right tabular-nums">
-                  <div class="flex flex-col items-end">
-                    <span v-if="row.journal.debit"
-                      >Dr {{ formatRupees(row.journal.debit.amount) }}</span
-                    >
-                    <span v-if="row.journal.credit"
-                      >Cr {{ formatRupees(row.journal.credit.amount) }}</span
-                    >
-                  </div>
-                </TableCell>
-                <TableCell class="text-right tabular-nums">—</TableCell>
-                <TableCell>
-                  <Badge
-                    v-if="row.journal.voided && row.journal.successorSerial"
-                    variant="secondary"
-                  >
-                    voided → {{ row.journal.successorSerial }}
-                  </Badge>
-                  <Badge v-else-if="row.journal.voided" variant="secondary">voided</Badge>
-                  <Badge v-else variant="outline" class="text-green-600">live</Badge>
-                </TableCell>
-                <TableCell class="text-right">
-                  <span v-if="!row.journal.voided" class="inline-flex">
+                  <span v-else class="inline-flex">
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="icon-sm"
                       data-testid="journal-edit"
-                      @click="editJournal(row.journal)"
+                      :aria-label="`Edit Journal ${row.serial}`"
+                      @click="editJournal(row.entry.journal)"
                     >
-                      <Pencil class="size-4" />
+                      <Pencil />
                     </Button>
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="icon-sm"
                       data-testid="journal-delete"
-                      @click="requestDelete(row.journal)"
+                      :aria-label="`Delete Journal ${row.serial}`"
+                      @click="requestDelete(row.entry.journal)"
                     >
-                      <Trash2 class="size-4" />
+                      <Trash2 />
                     </Button>
                   </span>
-                </TableCell>
-              </template>
+                </template>
+              </TableCell>
             </TableRow>
-          </template>
-        </TableBody>
-      </Table>
+          </TableBody>
+        </Table>
+      </div>
     </div>
 
     <Dialog

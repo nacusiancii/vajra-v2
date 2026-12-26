@@ -84,6 +84,7 @@ test('Journal writes leave Approve enabled; void-chain is live-tip only', async 
   await page.getByTestId('journal-edit').click()
   await expect(page.getByTestId('journal-page')).toBeVisible()
   await expect(page.getByRole('heading', { name: /Edit Journal/i })).toBeVisible()
+  await page.getByTestId('journal-debit-name').fill('Kumar')
   await page.getByTestId('journal-debit-amount').fill('200')
   await page.getByTestId('journal-finish').click()
   await expect(page.getByTestId('home-page')).toBeVisible()
@@ -95,6 +96,15 @@ test('Journal writes leave Approve enabled; void-chain is live-tip only', async 
   await expect(page.getByText('voided → J-1.1')).toBeVisible()
   await expect(page.getByTestId('journal-edit')).toHaveCount(1)
   await expect(page.getByTestId('journal-delete')).toHaveCount(1)
+
+  // The old party search should not hide the correction in the related view.
+  await page.getByRole('searchbox', { name: 'Filter by party' }).fill('ravi')
+  await expect(rows).toHaveCount(1)
+  await rows.click({ button: 'right' })
+  await expect(rows).toHaveCount(2)
+  await expect(rows.filter({ hasText: 'Kumar' })).toContainText('₹200.00')
+  await page.getByRole('button', { name: 'Back to list' }).click()
+  await expect(rows).toHaveCount(1)
 
   await goHome(page)
   await openManagement(page, 'Rollover')
