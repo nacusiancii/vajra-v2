@@ -353,6 +353,36 @@ export class TransactionRepo {
     )
   }
 
+  // ── Delete = void without successor (ADR-0007 amendment) ──────────────────
+
+  /**
+   * Void a live transaction in the open Business Day without creating a successor.
+   * Preserves the row for audit and serial continuity, immediately removes its impact
+   * from Inventory and drawer totals, and bumps ledger_generation so Rollover requires
+   * a fresh End of Day Report export.
+   */
+  voidTransaction(id: string): void {
+    const tx = this.db.transaction(() => {
+      const dayId = this.currentDayId()
+      const original = this.getById(id)
+      if (!original) throw new Error(`Transaction ${id} not found`)
+      if (original.voided) throw new Error('Already-voided transactions cannot be deleted')
+      const result = this.db
+        .prepare(
+          `UPDATE txn SET voided = 1, successor_id = NULL
+           WHERE id = ? AND business_day_id = ? AND voided = 0`
+        )
+        .run(id, dayId)
+      if (result.changes === 0) {
+        throw new Error(`Transaction ${id} does not belong to the open Business Day`)
+      }
+      this.db
+        .prepare(`UPDATE business_day SET ledger_generation = ledger_generation + 1 WHERE id = ?`)
+        .run(dayId)
+    })
+    tx()
+  }
+
   // ── Internals ──────────────────────────────────────────────────────────────
 
   /** Base sequence + next revision carried from a voided original into its successor. */

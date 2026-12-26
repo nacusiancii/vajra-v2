@@ -809,6 +809,25 @@ describe('buildEodReportXlsx', () => {
     expect(ws.getCell(6, 5).value).toBe('cancelled')
   })
 
+  it('Audit: marks a deleted transaction (voided without successor) as deleted', async () => {
+    const deletedSale = stubTxn({
+      id: 'CS5-23052026',
+      type: 'SA',
+      saleMode: 'credit',
+      voided: true,
+      successorId: null,
+      seq: 5,
+      total: 42_000,
+      creditAmount: 42_000
+    })
+    const wb = await loadWorkbook([deletedSale], [], [])
+    const audit = sheet(wb, 'Audit')
+    expect(audit.getCell(2, 2).value).toBe('CS5-23052026')
+    expect(audit.getCell(2, 4).value).toBe(420)
+    expect(audit.getCell(2, 5).value).toBe('deleted')
+    expect(sheet(wb, 'Sales & Purchases').rowCount).toBe(PAPER_HEADER_ROW)
+  })
+
   it('handles an empty day cleanly across all 7 sheets with no stray subtotals', async () => {
     const wb = await loadWorkbook([], [], [])
     expect(wb.worksheets.map((w) => w.name)).toEqual([...EOD_SHEET_NAMES])

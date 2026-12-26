@@ -355,7 +355,7 @@ function buildAuditSheet(
     excelRow.getCell(2).value = t.id
     excelRow.getCell(3).value = `${TXN_TYPE_LABELS[t.type]} #${displayTxnSerial(t)}`
     moneyCell(excelRow.getCell(4), t.total)
-    excelRow.getCell(5).value = t.successorId ?? ''
+    excelRow.getCell(5).value = t.successorId ?? 'deleted'
     applyLightBorders(excelRow, cols)
   }
 

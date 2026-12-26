@@ -60,10 +60,16 @@ export function useEditJournal(): UseMutationReturnType<
   })
 }
 
-export function useCancelJournal(): UseMutationReturnType<void, Error, number, unknown> {
+export function useCancelJournal(): UseMutationReturnType<
+  void,
+  Error,
+  { id: number; password: string },
+  unknown
+> {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: number) => window.api.cancelJournal(id),
+    mutationFn: ({ id, password }: { id: number; password: string }) =>
+      window.api.cancelJournal(id, password),
     onSuccess: () => invalidateAfterJournalWrite(qc)
   })
 }

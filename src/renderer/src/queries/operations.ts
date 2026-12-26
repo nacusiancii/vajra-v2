@@ -8,7 +8,7 @@ import {
 import type { BusinessDay, InventoryRow, Txn } from '@domain/transaction'
 import { journalsFromDayEntries, txnsFromDayEntries } from '@domain/journal'
 import type { AppSettings } from '@domain/settings'
-import type { EodExportResult, SavePdfResult } from '@shared/api'
+import type { EodExportResult, SavePdfResult, SetDeletePasswordInput } from '@shared/api'
 import { eodReportFilename } from '@shared/eod-filename'
 import { buildEodReportXlsx } from '@shared/eod-xlsx'
 import { ref, readonly } from 'vue'
@@ -25,6 +25,7 @@ const KEYS = {
   inventory: ['inventory'] as const,
   businessDay: ['businessDay'] as const,
   settings: ['settings'] as const,
+  deletePassword: ['deletePassword'] as const,
   transactions: ['transactions'] as const,
   dayEntries: ['dayEntries'] as const,
   drafts: ['drafts'] as const
@@ -141,6 +142,26 @@ export function useUpdateSettings(): UseMutationReturnType<
   return useMutation({
     mutationFn: (settings: AppSettings) => window.api.updateSettings(settings),
     onSuccess: () => void qc.invalidateQueries({ queryKey: KEYS.settings })
+  })
+}
+
+export function useHasDeletePasswordQuery(): UseQueryReturnType<boolean, Error> {
+  return useQuery({
+    queryKey: KEYS.deletePassword,
+    queryFn: () => window.api.hasDeletePassword()
+  })
+}
+
+export function useSetDeletePassword(): UseMutationReturnType<
+  void,
+  Error,
+  SetDeletePasswordInput,
+  unknown
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: SetDeletePasswordInput) => window.api.setDeletePassword(input),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: KEYS.deletePassword })
   })
 }
 

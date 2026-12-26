@@ -12,6 +12,8 @@ export interface DayListRow {
   parties: { name: string; detail?: string }[]
   amounts: Partial<Record<(typeof MONEY_COLUMNS)[number], number>>
   voided: boolean
+  /** True when voided without a replacement (Delete), not superseded by an Edit. */
+  deleted: boolean
   successor: string | null
   hasEdits: boolean
 }
@@ -31,6 +33,7 @@ export function dayListRow(entry: DayEntry): DayListRow {
       parties,
       amounts: {},
       voided: j.voided,
+      deleted: j.voided && j.successorId === null,
       successor: j.successorSerial,
       hasEdits: j.rev > 0 || j.successorId !== null
     }
@@ -56,9 +59,19 @@ export function dayListRow(entry: DayEntry): DayListRow {
       'Credit Purchase': t.type === 'PU' ? t.creditAmount : 0
     },
     voided: t.voided,
+    deleted: t.voided && t.successorId === null,
     successor: t.successorId ? printedTxnSerial(t.successorId) : null,
     hasEdits: t.rev > 0 || t.successorId !== null
   }
+}
+
+/** Count entries deleted without a replacement (excludes edited rows with a successor). */
+export function countDeletedRows(rows: readonly DayListRow[]): number {
+  let count = 0
+  for (const row of rows) {
+    if (row.deleted) count += 1
+  }
+  return count
 }
 
 /** Follow the actual links, since an edit can change the mode and its serial prefix. */

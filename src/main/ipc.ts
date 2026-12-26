@@ -105,6 +105,10 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.editMoneyTxn, (_e, id, type, input) =>
     transactions.editMoneyTxn(id, type, input)
   )
+  ipcMain.handle(IPC.voidTransaction, (_e, id: string, password: string) => {
+    settings.requireDeletePassword(password)
+    transactions.voidTransaction(id)
+  })
 
   // ── Drafts ─────────────────────────────────────────────────
   ipcMain.handle(IPC.listDrafts, (_e, type) => drafts.list(type))
@@ -117,11 +121,16 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.getJournal, (_e, id: number) => journals.get(id))
   ipcMain.handle(IPC.createJournal, (_e, input) => journals.create(input))
   ipcMain.handle(IPC.editJournal, (_e, id: number, input) => journals.edit(id, input))
-  ipcMain.handle(IPC.cancelJournal, (_e, id: number) => journals.cancel(id))
+  ipcMain.handle(IPC.cancelJournal, (_e, id: number, password: string) => {
+    settings.requireDeletePassword(password)
+    journals.cancel(id)
+  })
 
   // ── Settings ───────────────────────────────────────────────
   ipcMain.handle(IPC.getSettings, () => settings.get())
   ipcMain.handle(IPC.updateSettings, (_e, next) => settings.update(next))
+  ipcMain.handle(IPC.hasDeletePassword, () => settings.hasDeletePassword())
+  ipcMain.handle(IPC.setDeletePassword, (_e, input) => settings.setDeletePassword(input))
 
   // ── End of Day Report (silent write to fixed folder) ───────
   ipcMain.handle(IPC.exportEodReport, (_e, input: ExportEodReportInput) => {
@@ -137,9 +146,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.savePdf, (e, filename: string) => savePdf(e.sender, filename))
 }
 
-/** A Customer is referenced once any non-voided transaction points at it. */
+/**
+ * A Customer is referenced once any transaction points at it (voided included —
+ * voided rows stay until Rollover and still hold the FK).
+ */
 function customerHasReferences(db: ReturnType<typeof getDb>, id: number): boolean {
-  const row = db.prepare(`SELECT 1 FROM txn WHERE customer_id = ? AND voided = 0 LIMIT 1`).get(id)
+  const row = db.prepare(`SELECT 1 FROM txn WHERE customer_id = ? LIMIT 1`).get(id)
   return row !== undefined
 }
 

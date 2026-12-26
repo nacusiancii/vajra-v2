@@ -177,16 +177,28 @@ test('Journal writes lock Rollover until re-exported and appear on EOD Report; v
   expect(audit2.getCell(2, 2).value).toBe('J1')
   expect(audit2.getCell(2, 5).value).toBe('J1.1')
 
-  // Cancelling the live Journal locks Rollover again; drawer stays ₹0.00.
+  // Set a delete password in Settings before deleting the live Journal.
+  await goHome(page)
+  await openManagement(page, 'Settings')
+  await expect(page.getByTestId('settings-page')).toBeVisible()
+  await page.getByTestId('delete-password-new').fill('shop-pass')
+  await page.getByTestId('delete-password-confirm').fill('shop-pass')
+  await page.getByTestId('delete-password-save').click()
+  await expect(page.getByTestId('delete-password-saved')).toBeVisible()
+
+  // Cancelling the live Journal requires the delete password and locks Rollover again; drawer stays ₹0.00.
   await goHome(page)
   await openManagement(page, 'Transactions')
   await page.getByTestId('journal-delete').click()
-  await page.getByTestId('journal-delete-confirm').click()
-  await expect(page.getByTestId('journal-delete-dialog')).toBeHidden()
+  await expect(page.getByTestId('delete-dialog')).toBeVisible()
+  await page.getByTestId('delete-password-input').fill('shop-pass')
+  await page.getByTestId('delete-confirm').click()
+  await expect(page.getByTestId('delete-dialog')).toBeHidden()
   await expect(page.getByTestId('journal-edit')).toHaveCount(0)
   await expect(page.getByTestId('journal-delete')).toHaveCount(0)
   await expect(page.getByText('voided → J1.1')).toBeVisible()
   await expect(page.getByText('voided', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('summary-deleted')).toContainText('1')
 
   const drawer = page.getByTestId('drawer-summary')
   await expect(drawer).toContainText('₹0.00')
