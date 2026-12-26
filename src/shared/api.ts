@@ -1,4 +1,4 @@
-import type { Master, MasterRow } from './master-import'
+import type { MasterFile } from './master-import'
 /**
  * Typed IPC API surface.
  *
@@ -48,7 +48,7 @@ export type SavePdfResult = { ok: true; path: string } | { ok: false; error: str
 
 export interface VajraApi {
   // ── Customers ──────────────────────────────────────────────
-  importMaster(master: Master, rows: MasterRow[], expected: number): Promise<void>
+  importMaster(file: MasterFile, targets: (number | null)[]): Promise<void>
   listCustomers(): Promise<Customer[]>
   createCustomer(input: CreateCustomerInput): Promise<Customer>
   updateCustomer(id: number, input: UpdateCustomerInput): Promise<Customer>

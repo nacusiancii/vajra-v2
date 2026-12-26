@@ -1,4 +1,4 @@
-import { reviewMaster, type Master, type MasterRow } from '../shared/master-import'
+import { reviewMaster, type MasterFile } from '../shared/master-import'
 import { ipcMain } from 'electron'
 import { savePdf } from './print-pdf'
 import { mergeDayList } from '../domain/journal'
@@ -28,18 +28,27 @@ export function registerIpcHandlers(): void {
   const settings = new SettingsRepo(db)
   const drafts = new DraftRepo(db, settings)
   const journals = new JournalRepo(db)
-  ipcMain.handle(IPC.importMaster, (_event, master: Master, rows: MasterRow[], expected: number) =>
+  ipcMain.handle(IPC.importMaster, (_event, file: MasterFile, targets: (number | null)[]) =>
     db.transaction(() => {
+      const { master } = file
       if (master !== 'Product' && master !== 'Customer') throw new Error('Unknown master')
-      const batch = reviewMaster(
-        master,
-        rows,
+      const { ready, errors } = reviewMaster(
+        file,
         master === 'Product' ? products.list() : customers.list()
       )
-      if (batch.errors.length || batch.products.length + batch.customers.length !== expected)
+      if (
+        errors.length ||
+        ready.length !== targets.length ||
+        ready.some(({ id }, i) => id !== targets[i])
+      )
         throw new Error('Review the file again before importing.')
-      for (const product of batch.products) products.create(product)
-      for (const customer of batch.customers) customers.create(customer)
+      for (const { id, input } of ready) {
+        if ('placeName' in input) {
+          if (id === null) customers.create(input)
+          else customers.update(id, input)
+        } else if (id === null) products.create(input)
+        else products.update(id, input)
+      }
     })()
   )
 
