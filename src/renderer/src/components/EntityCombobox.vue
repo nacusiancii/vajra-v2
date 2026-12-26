@@ -17,10 +17,8 @@ const props = defineProps<{
   searchPlaceholder?: string
   emptyText?: string
   testId?: string
-  /** Focus the input on mount so recommendations open immediately. */
+  /** Focus the input on mount so the cashier can type immediately. */
   autoFocus?: boolean
-  /** Only open the dropdown after the user enters filter text (never render the full unfiltered list). */
-  openOnInput?: boolean
 }>()
 
 const model = defineModel<number | null>({ required: true })
@@ -36,17 +34,11 @@ const inputPlaceholder = computed(
   () => props.searchPlaceholder ?? props.placeholder ?? 'Type to filter…'
 )
 
-/** Filter only after the cashier edits the box; a selected label is display, not a query. */
-const filtering = computed(() => {
-  const q = query.value.trim()
-  if (!q) return false
-  if (props.openOnInput) return edited.value
-  if (selected.value && query.value === selected.value.label) return false
-  return true
-})
+/** Filter only after the cashier edits the box; an untouched/empty value stays closed. */
+const filtering = computed(() => query.value.trim().length > 0 && edited.value)
 
 const filtered = computed(() => {
-  if (!filtering.value) return props.openOnInput ? [] : props.options
+  if (!filtering.value) return []
   const q = query.value.trim().toLowerCase()
   return props.options.filter(
     (o) => o.label.toLowerCase().includes(q) || (o.hint != null && o.hint.toLowerCase().includes(q))
@@ -77,7 +69,7 @@ watch(
   { immediate: true }
 )
 
-watch(filtered, (list) => {
+watch(renderedOptions, (list) => {
   if (highlight.value >= list.length) highlight.value = Math.max(list.length - 1, 0)
 })
 
@@ -140,7 +132,7 @@ function highlightSelected(): void {
 }
 
 function showRecommendations(): void {
-  if (props.openOnInput && !filtering.value) {
+  if (!filtering.value) {
     open.value = false
     return
   }
@@ -148,8 +140,8 @@ function showRecommendations(): void {
   highlightSelected()
 }
 
-/** Open the filter after a sibling picker closes (product after customer). */
-function openFilter(): void {
+/** Focus the filter input (e.g. after a sibling picker closes or Add Line). */
+function focusInput(): void {
   justPicked = false
   cancelBlurTimer()
   inputEl()?.focus()
@@ -157,8 +149,8 @@ function openFilter(): void {
 }
 
 function onInputMouseDown(): void {
-  // Clicking an already-focused input (Escape, or post-pick refocus) must
-  // reopen the list — focus will not fire again.
+  // Clicking an already-focused input with an active edited query reopens the
+  // filtered list (focus will not fire again). Untouched/empty stays closed.
   justPicked = false
   cancelBlurTimer()
   showRecommendations()
@@ -197,6 +189,7 @@ function scrollHighlight(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return
   if (event.key === 'Escape') {
     if (!open.value) return
     event.preventDefault()
@@ -230,7 +223,7 @@ function onKeydown(event: KeyboardEvent): void {
 onMounted(() => {
   // After a sibling Select/popover closes (Walk-in → Customer Master),
   // nextTick loses to that layer's close-auto-focus. Same delay as focus().
-  if (props.autoFocus) window.setTimeout(() => openFilter(), 0)
+  if (props.autoFocus) window.setTimeout(() => focusInput(), 0)
 })
 
 onUnmounted(() => {
@@ -238,9 +231,9 @@ onUnmounted(() => {
 })
 
 defineExpose({
-  /** Open after the current close cycle so a handoff target stays open. */
+  /** Focus after the current close cycle so a handoff target stays focused. */
   focus: () => {
-    window.setTimeout(() => openFilter(), 0)
+    window.setTimeout(() => focusInput(), 0)
   }
 })
 </script>

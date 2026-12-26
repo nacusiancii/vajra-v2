@@ -192,7 +192,6 @@ defineExpose({ ensureLineAndFocusProduct })
               :ref="(el) => setProductComboRef(index, el)"
               :model-value="line.productId"
               :options="productOptions"
-              open-on-input
               placeholder="Select product"
               search-placeholder="Type a product name…"
               empty-text="No product matches."

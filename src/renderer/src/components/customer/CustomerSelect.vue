@@ -11,7 +11,7 @@ import type { Customer, CreateCustomerInput, UpdateCustomerInput } from '@domain
 
 const props = withDefaults(
   defineProps<{
-    /** Open the picker on mount so the cashier starts in the search box. */
+    /** Focus the search input on mount so the cashier can type immediately. */
     autoFocus?: boolean
     testId?: string
     /** Label above the combobox. Pass empty string to omit (parent supplies its own). */

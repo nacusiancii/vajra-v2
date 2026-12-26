@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { dismissAutoPicker, goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
+import { goHome, openManagement, pickCartProduct, pickComboboxOption, seedProduct } from './helpers'
 
 /**
  * One narrative that exercises the whole transactional core end-to-end:
@@ -21,7 +21,9 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   // Mode is pre-chosen from Home; cart opens with the workspace ready.
   await expect(page.getByTestId('purchase-page')).toHaveAttribute('data-mode', 'credit')
   await expect(page.getByTestId('purchase-mode')).toBeVisible()
-  await dismissAutoPicker(page) // supplier CustomerSelect auto-opens
+  // Supplier CustomerSelect focuses on mount without popping open an unfiltered list.
+  await expect(page.getByTestId('purchase-customer')).toBeFocused()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
   // Cart opens with one blank goods row — product combobox stays closed until typed.
   const purchaseProduct = page.getByTestId('cart-product')
   await purchaseProduct.click()
@@ -167,12 +169,12 @@ test('Inventory shows both sides of a corrected Stock Transfer in each product�
   await page.getByRole('link', { name: 'Stock Transfer' }).click()
   const source = page.getByTestId('transfer-source')
   const target = page.getByTestId('transfer-target')
-  await source.getByTestId('transfer-product').click()
-  await page.getByRole('option', { name: 'Regular' }).click()
-  await expect(page.getByRole('option', { name: 'Regular' })).toBeHidden()
+  const sourceProduct = source.getByTestId('transfer-product')
+  await sourceProduct.click()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
+  await pickComboboxOption(page, 'Regular', sourceProduct)
   await source.getByTestId('transfer-qty').fill('3')
-  await target.getByTestId('transfer-product').click()
-  await page.getByRole('option', { name: 'Premium' }).click()
+  await pickComboboxOption(page, 'Premium', target.getByTestId('transfer-product'))
   await expect(target.getByTestId('transfer-qty')).toHaveValue('6')
   await page.getByTestId('transfer-finish').click()
 

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import { dismissAutoPicker, openManagement, seedCustomer } from './helpers'
+import { openManagement, pickComboboxOption, seedCustomer } from './helpers'
 
 /**
  * Receipt settlement model: cashier enters Cash, UPI, and discount ₹.
@@ -14,10 +14,12 @@ test('receipt cash + UPI + discount stores and edits round-trip', async ({ page 
   // ── Create Receipt: ₹700 cash + ₹200 UPI + ₹100 discount ──
   await page.getByTestId('secondary-actions').getByRole('link', { name: 'Receipt' }).click()
   await expect(page.getByTestId('money-page')).toBeVisible()
-  await dismissAutoPicker(page)
+  // Customer input focuses on open without rendering the full unfiltered customer list.
+  const customerInput = page.getByTestId('money-customer')
+  await expect(customerInput).toBeFocused()
+  await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0)
 
-  await page.getByTestId('money-customer').click()
-  await page.getByRole('option', { name: 'Lakshmi Traders' }).click()
+  await pickComboboxOption(page, 'Lakshmi Traders', customerInput)
 
   await page.getByTestId('money-cash').fill('700')
   await page.getByTestId('money-upi').fill('200')
@@ -90,9 +92,7 @@ test('receipt rejects all-zero entry', async ({ page }) => {
   await seedCustomer(page, { name: 'Zero Check', place: 'Tenali' })
 
   await page.getByTestId('secondary-actions').getByRole('link', { name: 'Receipt' }).click()
-  await dismissAutoPicker(page)
-  await page.getByTestId('money-customer').click()
-  await page.getByRole('option', { name: 'Zero Check' }).click()
+  await pickComboboxOption(page, 'Zero Check', page.getByTestId('money-customer'))
 
   // Leave cash / UPI / discount empty and try to finish.
   await page.getByTestId('money-finish').click()

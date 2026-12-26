@@ -90,40 +90,24 @@ export async function seedCustomer(page: Page, opts: SeedCustomerOptions): Promi
 }
 
 /**
- * Dismiss an auto-opened EntityCombobox list and wait until its layer is gone.
- *
- * Two races to close:
- * 1. Auto-focus open is scheduled on nextTick. Escaping before the portal mounts
- *    is a no-op; openFilter then opens after this helper returns, so a follow-up
- *    input click races an exit animation ("element is not stable" / detached).
- * 2. Escape starts reka-ui's close animation. The search placeholder now lives
- *    on the always-visible input, so it is not a settle signal — wait for
- *    `[data-slot="popover-content"]` to detach fully (not a sleep).
- *
- * Wait for the layer to appear, Escape, then for full detach of the popover.
+ * Pick an option from any type-to-open `EntityCombobox` (Customer, Cart Product,
+ * Stock Transfer Product — the popover opens only after typing filter text).
  */
-export async function dismissAutoPicker(page: Page): Promise<void> {
-  const content = page.locator('[data-slot="popover-content"]')
-  // Auto-open must finish before Escape is meaningful.
-  await expect(content).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(content).toHaveCount(0)
-}
-
-/**
- * Pick a product in a Sale/Purchase cart line (GoodsCart uses `open-on-input`,
- * so the product dropdown opens only after typing filter text).
- */
-export async function pickCartProduct(
-  page: Page,
-  name: string,
-  input: Locator = page.getByTestId('cart-product').first()
-): Promise<void> {
+export async function pickComboboxOption(page: Page, name: string, input: Locator): Promise<void> {
   await input.fill(name)
   const popover = page.locator('[data-slot="popover-content"]')
   await expect(popover).toHaveCount(1)
   await popover.getByRole('option', { name }).first().click()
   await expect(popover).toHaveCount(0)
+}
+
+/** Pick a product in a Sale/Purchase cart line. */
+export async function pickCartProduct(
+  page: Page,
+  name: string,
+  input: Locator = page.getByTestId('cart-product').first()
+): Promise<void> {
+  await pickComboboxOption(page, name, input)
 }
 
 /**

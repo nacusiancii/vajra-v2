@@ -34,10 +34,24 @@ const model = defineModel<JournalNameValue>({ required: true })
 const { data: customers } = useCustomersQuery()
 const open = ref(false)
 const focused = ref(false)
-/** After an explicit pick, keep the list closed until the next type/focus. */
+/** Local mirror of model.name so filtering & showListIfAny see edits synchronously. */
+const query = ref(model.value.name)
+/** Only show suggestions after the cashier edits the input (never mount the full unfiltered list). */
+const edited = ref(false)
+/** After an explicit pick, keep the list closed until the next type. */
 const suppressOpen = ref(false)
 const highlighted = ref(-1)
 const listId = useId()
+
+watch(
+  () => model.value.name,
+  (name) => {
+    if (name !== query.value) {
+      query.value = name
+      edited.value = false
+    }
+  }
+)
 
 const suggestions = computed<JournalNameSuggestion[]>(() =>
   (customers.value ?? []).map((c) => ({
@@ -47,16 +61,34 @@ const suggestions = computed<JournalNameSuggestion[]>(() =>
   }))
 )
 
+const filtering = computed(() => query.value.trim().length > 0 && edited.value)
+
 const filtered = computed(() => {
-  const q = model.value.name.trim().toLowerCase()
-  if (!q) return suggestions.value
+  if (!filtering.value) return []
+  const q = query.value.trim().toLowerCase()
   return suggestions.value.filter((s) => s.name.toLowerCase().includes(q))
 })
+
+/** Freeze rendered rows while closing so Reka's close animation fades out the last shown list. */
+const renderedSuggestions = ref<JournalNameSuggestion[]>([])
+watch(
+  [open, filtered],
+  ([isOpen, list]) => {
+    if (!isOpen) {
+      highlighted.value = -1
+      return
+    }
+    renderedSuggestions.value = list
+    if (highlighted.value >= list.length) highlighted.value = list.length - 1
+  },
+  { immediate: true }
+)
 
 const optionTestId = computed(() => (props.testId ? `${props.testId}-option` : undefined))
 
 const activeOptionId = computed(() => {
-  const item = filtered.value[highlighted.value]
+  if (!open.value) return undefined
+  const item = renderedSuggestions.value[highlighted.value]
   return item ? optionDomId(item.id) : undefined
 })
 
@@ -65,12 +97,17 @@ function optionDomId(id: number): string {
 }
 
 function showListIfAny(): void {
-  if (suppressOpen.value) return
+  if (suppressOpen.value || !filtering.value) {
+    open.value = false
+    return
+  }
   open.value = filtered.value.length > 0
 }
 
 function onInput(raw: string): void {
   suppressOpen.value = false
+  query.value = raw
+  edited.value = true
   const current = model.value
   let customerId = current.customerId
   if (customerId != null) {
@@ -84,8 +121,14 @@ function onInput(raw: string): void {
   showListIfAny()
 }
 
+function onOptionMouseEnter(index: number): void {
+  if (open.value) highlighted.value = index
+}
+
 function activate(suggestion: JournalNameSuggestion): void {
+  query.value = suggestion.name
   model.value = { name: suggestion.name, customerId: suggestion.id }
+  edited.value = false
   suppressOpen.value = true
   open.value = false
   highlighted.value = -1
@@ -98,12 +141,15 @@ function onFocus(): void {
 
 function onBlur(): void {
   focused.value = false
+  edited.value = false
   suppressOpen.value = false
   open.value = false
   highlighted.value = -1
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return
+
   if (event.key === 'Escape') {
     if (!open.value) return
     event.preventDefault()
@@ -127,7 +173,7 @@ function onKeydown(event: KeyboardEvent): void {
     return
   }
 
-  if (event.key !== 'Enter') return
+  if (event.key !== 'Enter' || !open.value) return
 
   const item = highlighted.value >= 0 ? filtered.value[highlighted.value] : undefined
   if (item) {
@@ -135,10 +181,8 @@ function onKeydown(event: KeyboardEvent): void {
     activate(item)
     return
   }
-  if (open.value) {
-    event.preventDefault()
-    open.value = false
-  }
+  event.preventDefault()
+  open.value = false
 }
 
 watch(suggestions, () => {
@@ -152,7 +196,7 @@ watch(suggestions, () => {
     <PopoverAnchor as-child>
       <Input
         :id="id"
-        :model-value="model.name"
+        :model-value="query"
         :placeholder="placeholder ?? 'Party'"
         :data-testid="testId"
         :autofocus="autofocus"
@@ -176,7 +220,7 @@ watch(suggestions, () => {
     >
       <ul :id="listId" role="listbox" class="max-h-48 overflow-y-auto">
         <li
-          v-for="(suggestion, index) in filtered"
+          v-for="(suggestion, index) in renderedSuggestions"
           :id="optionDomId(suggestion.id)"
           :key="suggestion.id"
           role="option"
@@ -189,7 +233,7 @@ watch(suggestions, () => {
           "
           :data-testid="optionTestId"
           @mousedown.prevent="activate(suggestion)"
-          @mouseenter="highlighted = index"
+          @mouseenter="onOptionMouseEnter(index)"
         >
           <span class="truncate">{{ suggestion.name }}</span>
           <span v-if="suggestion.place" class="ml-auto pl-2 text-xs text-muted-foreground">
