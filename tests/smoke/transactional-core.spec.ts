@@ -81,14 +81,19 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
     '₹30,000.00',
     ''
   ])
+  const totals = page.getByTestId('drawer-summary')
   await page.getByRole('combobox', { name: 'Filter by type' }).click()
   await page.getByRole('option', { name: 'Credit Purchase' }).click()
   await expect(rows).toHaveCount(1)
-  await expect(page.getByTestId('drawer-summary')).toContainText('6,000')
+  await expect(totals).toContainText('₹30,000.00')
+  await expect(totals).not.toContainText('₹6,000.00')
   await page.getByRole('searchbox', { name: 'Filter by party' }).fill('counter')
   await expect(page.getByText('No entries match these filters.')).toBeVisible()
+  await expect(totals.getByText('₹0.00', { exact: true })).toHaveCount(4)
   await page.getByRole('button', { name: 'Clear filters' }).click()
   await expect(rows).toHaveCount(2)
+  await expect(totals).toContainText('₹6,000.00')
+  await expect(totals).toContainText('₹30,000.00')
   await goHome(page)
 
   // Inventory projection: 10 − 2 = 8.

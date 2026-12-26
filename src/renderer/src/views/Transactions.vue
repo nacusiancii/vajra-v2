@@ -39,7 +39,6 @@ import { txnsFromDayEntries, type Journal } from '@domain/journal'
 const router = useRouter()
 const { data: entries, isLoading } = useDayEntriesQuery()
 const cancelJournal = useCancelJournal()
-const drawer = computed(() => summariseDrawer(txnsFromDayEntries(entries.value ?? [])))
 const rows = computed(() => (entries.value ?? []).map(dayListRow))
 const types = computed(() => [...new Set(rows.value.map((row) => row.type))].sort())
 const type = ref('all')
@@ -56,6 +55,10 @@ const visibleRows = computed(() => {
       (!search || row.parties.some(({ name }) => name.toLowerCase().includes(search)))
   )
 })
+
+const drawer = computed(() =>
+  summariseDrawer(txnsFromDayEntries(visibleRows.value.map((row) => row.entry)))
+)
 
 function clearFilters(): void {
   type.value = 'all'
@@ -106,7 +109,9 @@ function confirmDelete(): void {
   >
     <div>
       <h1 class="text-2xl font-semibold tracking-tight">Transactions &amp; Records</h1>
-      <p class="text-sm text-muted-foreground">Totals for the current Business Day</p>
+      <p class="text-sm text-muted-foreground">
+        Totals include only live transactions shown below.
+      </p>
     </div>
 
     <!-- Drawer summary -->
