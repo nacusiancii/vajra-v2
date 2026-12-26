@@ -187,3 +187,71 @@ test('a failed PDF save lets the cashier continue without it', async ({ page, el
   await page.getByTestId('slip-done').click()
   await expect(page.getByTestId('home-page')).toBeVisible()
 })
+
+test('double-clicking Finish, Escape on finish dialog, and offline events never create duplicate Sales', async ({
+  page,
+  electronApp
+}) => {
+  test.setTimeout(90_000)
+
+  await seedProduct(page, { name: 'Toor Dal' })
+  await seedCustomer(page, { name: 'Ravi Kumar', place: 'Guntur', phone: '9876543210' })
+
+  // 1. Rapid double-click on Finish — Credit must commit only one Sale and print one voucher.
+  await page.getByTestId('open-credit-sale').click()
+  await page.getByPlaceholder(/Type a customer name/).fill('Ravi')
+  await page.getByRole('option', { name: /Ravi Kumar/ }).click()
+  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await page.getByTestId('cart-rate').fill('6000')
+  await page.getByTestId('cart-qty').fill('2')
+
+  await page.getByTestId('sale-finish').dblclick()
+  const panel = page.getByTestId('credit-finish-panel')
+  await expect(panel).toBeVisible()
+
+  // Finish dialog cannot be dismissed back to the filled cart via close button, Escape, or Back.
+  await expect(panel.locator('[data-slot="dialog-close"]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeVisible()
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true })
+        window.history.back()
+      })
+  )
+  await expect(page).toHaveURL(/#\/sale\b/)
+  await expect(panel).toBeVisible()
+
+  await page.getByTestId('credit-finish-done').click()
+  await expect(page.getByTestId('home-page')).toBeVisible()
+
+  // 2. Offline event must not pause local IPC mutations or replay duplicates on reconnect.
+  await page.getByTestId('open-cash-sale').click()
+  await page.getByTestId('cart-product').click()
+  await page.getByRole('option', { name: 'Toor Dal' }).click()
+  await page.getByTestId('cart-rate').fill('6000')
+  await page.getByTestId('cart-qty').fill('1')
+
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await page.getByTestId('sale-finish').dblclick()
+  const slip = page.getByTestId('slip-preview')
+  await expect(slip).toBeVisible()
+  await expect(slip.locator('[data-slot="dialog-close"]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(slip).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.getByTestId('slip-done').click()
+  await expect(page.getByTestId('home-page')).toBeVisible()
+
+  // Exactly two Sales total (one Credit, one Cash) and one Credit Voucher PDF.
+  const printDir = (await electronApp.evaluate(() => process.env.VAJRA_PRINT_DIR)) as string
+  const voucherFiles = fs.readdirSync(printDir).filter((f) => f.endsWith('_voucher.pdf'))
+  expect(voucherFiles).toHaveLength(1)
+
+  await page
+    .getByTestId('management-links')
+    .getByRole('link', { name: /^Transactions/ })
+    .click()
+  await expect(page.getByTestId('txn-row')).toHaveCount(2)
+})

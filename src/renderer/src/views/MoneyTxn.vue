@@ -12,6 +12,8 @@ import { MoneyTxnSchema } from '@domain/transaction-rules'
 import { moneyFace, moneyRealized } from '@domain/transaction'
 import { formatRupees } from '@/lib/format'
 import { formatMoneyDomain } from '@/lib/numeric-field'
+import { useSubmitLock } from '@/lib/submit-lock'
+import { userFacingError } from '@/lib/utils'
 import type { MoneyTxnType } from '@shared/api'
 
 const route = useRoute()
@@ -84,6 +86,12 @@ const upiCollected = ref<number | null>(null)
 const discountAmount = ref<number | null>(null)
 const remarks = ref('')
 const error = ref<string | null>(null)
+const editLoading = ref(false)
+const editRefused = ref(false)
+const submitLock = useSubmitLock()
+const finishDisabled = computed(
+  () => submitLock.locked.value || editLoading.value || editRefused.value
+)
 
 /** RE/PA cash field — focused after Customer pick (NumericField exposes focus()). */
 const cashField = ref<{ focus: () => void } | null>(null)
@@ -121,6 +129,7 @@ function drawerUpi(txn: { upiIn: number; upiOut: number }): number {
 }
 
 function finish(): void {
+  if (finishDisabled.value) return
   error.value = null
 
   let cash: number
@@ -161,45 +170,70 @@ function finish(): void {
     cashCollected: cash,
     upiCollected: upi,
     discountAmount: discount,
-    remarks: remarks.value
+    remarks: remarks.value,
+    clientRequestId: submitLock.clientRequestId.value
   })
   if (!parsed.success) {
     error.value = parsed.error.issues[0]?.message ?? 'Invalid entry'
     return
   }
 
+  if (!submitLock.begin()) return
   const input = parsed.data
-  const onSuccess = (): void => void router.push('/')
+  const onSuccess = (): void => {
+    submitLock.markCommitted()
+    void router.push('/')
+  }
+  const onError = (err: Error): void => {
+    submitLock.release()
+    error.value = userFacingError(err, `Could not record ${config.value.title}`)
+  }
   if (editId.value) {
-    editMoney.mutate({ id: editId.value, type: type.value, input }, { onSuccess })
+    editMoney.mutate({ id: editId.value, type: type.value, input }, { onSuccess, onError })
   } else {
-    createMoney.mutate({ type: type.value, input }, { onSuccess })
+    createMoney.mutate({ type: type.value, input }, { onSuccess, onError })
   }
 }
 
 watch(
   [editId, type],
   async () => {
+    submitLock.reset()
+    editRefused.value = false
+    error.value = null
     if (!editId.value) return
-    const txn = await fetchTransaction(editId.value)
-    if (!txn || txn.type !== type.value) return
-    customerId.value = txn.customerId
-    label.value = txn.label ?? ''
-    remarks.value = txn.remarks ?? ''
+    editLoading.value = true
+    try {
+      const txn = await fetchTransaction(editId.value)
+      if (!txn || txn.type !== type.value) {
+        editRefused.value = true
+        error.value = `This ${config.value.title} cannot be edited.`
+        return
+      }
+      customerId.value = txn.customerId
+      label.value = txn.label ?? ''
+      remarks.value = txn.remarks ?? ''
 
-    const cash = drawerCash(txn)
-    const upi = drawerUpi(txn)
-    if (config.value.settlementEntry) {
-      cashCollected.value = cash || null
-      upiCollected.value = upi || null
-      discountAmount.value = txn.discountAmount || null
-      amount.value = null
-    } else {
-      // EX/IN: restore face as total (realized); cash auto-derives from UPI.
-      amount.value = txn.total || null
-      upiCollected.value = upi || null
-      cashCollected.value = null
-      discountAmount.value = null
+      const cash = drawerCash(txn)
+      const upi = drawerUpi(txn)
+      if (config.value.settlementEntry) {
+        cashCollected.value = cash || null
+        upiCollected.value = upi || null
+        discountAmount.value = txn.discountAmount || null
+        amount.value = null
+      } else {
+        // EX/IN: restore face as total (realized); cash auto-derives from UPI.
+        amount.value = txn.total || null
+        upiCollected.value = upi || null
+        cashCollected.value = null
+        discountAmount.value = null
+      }
+      if (txn.voided) {
+        editRefused.value = true
+        error.value = `Already-voided ${config.value.title}s cannot be edited.`
+      }
+    } finally {
+      editLoading.value = false
     }
   },
   { immediate: true }
@@ -338,7 +372,13 @@ watch(
     <div class="flex items-center justify-between border-t pt-4">
       <p v-if="error" class="text-sm text-destructive" data-testid="money-error">{{ error }}</p>
       <span v-else></span>
-      <Button size="lg" data-testid="money-finish" @click="finish">
+      <Button
+        type="button"
+        size="lg"
+        data-testid="money-finish"
+        :disabled="finishDisabled"
+        @click="finish"
+      >
         Record {{ config.title }}
       </Button>
     </div>

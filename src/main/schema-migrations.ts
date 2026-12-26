@@ -4,7 +4,7 @@ import type { Database } from 'better-sqlite3'
  * Schema version, stored in SQLite's `PRAGMA user_version`. Bump when the schema
  * changes, and add the matching step to MIGRATIONS in the same change (ADR-0013).
  */
-export const SCHEMA_VERSION = 8
+export const SCHEMA_VERSION = 9
 
 /**
  * The schema shipped in v1.0.0, the first public release. A database at this
@@ -28,6 +28,23 @@ export const MIGRATIONS: Record<number, (database: Database) => void> = {
     database.exec(`
       ALTER TABLE business_day ADD COLUMN serial_scheme TEXT NOT NULL DEFAULT 'v2' CHECK (serial_scheme IN ('v1', 'v2'));
       UPDATE business_day SET serial_scheme = 'v1';
+    `)
+  },
+  /**
+   * Add per-Business-Day idempotency keys (`client_request_id`) on `txn` and
+   * `journal` so duplicate create/edit submissions from the same form session
+   * return the original committed row instead of inserting a duplicate.
+   */
+  8: (database) => {
+    database.exec(`
+      ALTER TABLE txn ADD COLUMN client_request_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_day_client_request
+        ON txn(business_day_id, client_request_id)
+        WHERE client_request_id IS NOT NULL;
+      ALTER TABLE journal ADD COLUMN client_request_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_day_client_request
+        ON journal(business_day_id, client_request_id)
+        WHERE client_request_id IS NOT NULL;
     `)
   }
 }

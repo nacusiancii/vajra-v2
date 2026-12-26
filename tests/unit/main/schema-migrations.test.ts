@@ -252,15 +252,15 @@ describe('schema migrations', () => {
       .run()
     seed.close()
 
-    // 2. Open with v8 migration — existing data preserved and open day stays on 'v1'.
+    // 2. Open with current migrations — existing data preserved and open day stays on 'v1'.
     // Close and reopen once to verify app restarts before Rollover are idempotent and stay 'v1'.
     const firstOpen = openAtCurrentVersion(dbPath)
-    expect(firstOpen.pragma('user_version', { simple: true })).toBe(8)
+    expect(firstOpen.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
     firstOpen.close()
 
     const db = openAtCurrentVersion(dbPath)
     try {
-      expect(db.pragma('user_version', { simple: true })).toBe(8)
+      expect(db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
 
       const dayRepo = new BusinessDayRepo(db)
       const txnRepo = new TransactionRepo(db)
@@ -537,8 +537,35 @@ describe('schema migrations', () => {
       const v2Journal = journalRepo.create({
         debit: { name: 'Ravi', amount: 10_000, customerId: 1 },
         credit: null,
-        remarks: null
+        remarks: null,
+        clientRequestId: 'migrated-journal-idem'
       })
+      // Migration v8 → v9 adds SQLite UNIQUE indexes on client_request_id for both tables.
+      expect(() =>
+        db
+          .prepare(
+            `INSERT INTO journal (business_day_id, seq, rev, debit_name, debit_amount, client_request_id)
+             VALUES (?, 999, 0, 'Dup', 100, 'migrated-journal-idem')`
+          )
+          .run(dayRepo.current().id)
+      ).toThrow(/UNIQUE constraint failed/)
+      txnRepo.createMoneyTxn('EX', {
+        customerId: null,
+        label: 'MigCheck',
+        cashCollected: 100,
+        upiCollected: 0,
+        discountAmount: 0,
+        remarks: null,
+        clientRequestId: 'migrated-txn-idem'
+      })
+      expect(() =>
+        db
+          .prepare(
+            `INSERT INTO txn (id, business_day_id, type, seq, rev, total, client_request_id)
+             VALUES ('E999-dup', ?, 'EX', 999, 0, 100, 'migrated-txn-idem')`
+          )
+          .run(dayRepo.current().id)
+      ).toThrow(/UNIQUE constraint failed/)
       expect(v2Journal.serialScheme).toBe('v2')
       expect(displayJournalSerial(v2Journal)).toBe('J1')
       const editedV2Journal = journalRepo.edit(v2Journal.id, {

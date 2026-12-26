@@ -157,8 +157,12 @@ function setPrintTwoCopies(v: boolean | 'indeterminate'): void {
 <template>
   <Dialog :open="open" @update:open="$emit('update:open', $event)">
     <DialogContent
+      :show-close-button="false"
       class="flex max-h-[92vh] w-full flex-col gap-0 overflow-hidden sm:max-w-[60rem]"
       data-testid="credit-finish-panel"
+      @escape-key-down.prevent
+      @pointer-down-outside.prevent
+      @interact-outside.prevent
     >
       <DialogHeader class="shrink-0 text-left">
         <div class="flex flex-wrap items-center gap-2">

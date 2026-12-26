@@ -36,6 +36,8 @@ export interface CreateJournalInput {
   debit: JournalLeg | null
   credit: JournalLeg | null
   remarks: string | null
+  /** Optional per-submission idempotency key; duplicate writes in the same day return the original row. */
+  clientRequestId?: string | null
 }
 
 /** Day-list view model. Must not be passed directly to summariseDrawer or inventory. */
@@ -116,7 +118,14 @@ export const CreateJournalSchema = z
       .string()
       .trim()
       .transform((v) => (v === '' ? null : v))
+      .nullable(),
+    clientRequestId: z
+      .string()
+      .trim()
+      .transform((v) => (v === '' ? null : v))
       .nullable()
+      .optional()
+      .transform((v) => v ?? null)
   })
   .refine((v) => v.debit != null || v.credit != null, {
     message: 'Enter a debit or a credit.'

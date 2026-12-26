@@ -28,7 +28,8 @@ interface DraftRow {
 
 /**
  * Day-scoped Draft store outside `txn` / `txn_line` (ADR-0010).
- * Sale + Purchase share one global cap; Finish never goes through this table.
+ * Sale + Purchase share one global cap; Finish deletes the Draft atomically in
+ * `TransactionRepo.insert()`.
  */
 export class DraftRepo {
   constructor(

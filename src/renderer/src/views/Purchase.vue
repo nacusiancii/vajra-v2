@@ -43,6 +43,7 @@ import { validatePurchaseDraftCounterparty, type PurchaseDraftPayload } from '@d
 import NumericField from '@/components/NumericField.vue'
 import { formatRupees } from '@/lib/format'
 import { formatMoneyDomain } from '@/lib/numeric-field'
+import { useSubmitLock } from '@/lib/submit-lock'
 import { userFacingError } from '@/lib/utils'
 import { normalizeWalkin, type CreatePurchaseInput, type SaleMode } from '@domain/transaction'
 
@@ -93,6 +94,12 @@ const additionalCharges = ref<number | null>(null)
 const upiCollected = ref<number | null>(null)
 const remarks = ref('')
 const error = ref<string | null>(null)
+const editLoading = ref(false)
+const editRefused = ref(false)
+const submitLock = useSubmitLock()
+const actionsDisabled = computed(
+  () => submitLock.locked.value || editLoading.value || editRefused.value
+)
 
 // Customer Master pick → first product line only when that line is still empty.
 watch(customerId, (id) => {
@@ -177,7 +184,9 @@ function buildInput(m: SaleMode): CreatePurchaseInput {
     additionalCharges: additionalCharges.value ?? 0,
     cashCollected: m === 'cash' ? cashDue.value : 0,
     upiCollected: m === 'cash' ? (upiCollected.value ?? 0) : 0,
-    remarks: remarks.value.trim() || null
+    remarks: remarks.value.trim() || null,
+    clientRequestId: submitLock.clientRequestId.value,
+    draftId: editId.value ? null : activeDraftId.value
   }
 }
 
@@ -218,7 +227,7 @@ function applyDraftPayload(payload: PurchaseDraftPayload): void {
 
 function saveDraft(): void {
   const m = mode.value
-  if (!m || editId.value) return
+  if (!m || editId.value || actionsDisabled.value) return
   error.value = null
   const payload = buildDraftPayload(m)
   const reason = validatePurchaseDraftCounterparty(payload)
@@ -226,14 +235,17 @@ function saveDraft(): void {
     error.value = reason
     return
   }
+  if (!submitLock.begin()) return
   savePurchaseDraft.mutate(
     { id: activeDraftId.value, payload },
     {
       onSuccess: () => {
+        submitLock.markCommitted()
         // Parked — leave the cart so the cashier can start other counter work from Home.
         void router.push('/')
       },
       onError: (err) => {
+        submitLock.release()
         error.value = userFacingError(err, 'Could not save Draft')
       }
     }
@@ -241,49 +253,36 @@ function saveDraft(): void {
 }
 
 function clearActiveDraft(): void {
+  if (actionsDisabled.value) return
   error.value = null
   const id = activeDraftId.value
   if (id == null) return
+  if (!submitLock.begin()) return
   clearDraftMut.mutate(id, {
     onSuccess: () => {
+      submitLock.markCommitted()
       activeDraftId.value = null
       draftHydratedId.value = null
       void router.push('/')
     },
     onError: (err) => {
+      submitLock.release()
       error.value = userFacingError(err, 'Could not clear Draft')
     }
   })
 }
 
-/** After a successful create Purchase, drop any parked Draft and return Home. */
-function finishWithDraftCleanup(): void {
-  const draftId = activeDraftId.value
-  const goHome = (): void => {
-    void router.push('/')
-  }
-  if (draftId == null) {
-    goHome()
-    return
-  }
-  clearDraftMut.mutate(draftId, {
-    onSuccess: () => {
-      activeDraftId.value = null
-      draftHydratedId.value = null
-      goHome()
-    },
-    onError: () => {
-      // Purchase already committed — still leave; Draft may linger until Clear.
-      activeDraftId.value = null
-      draftHydratedId.value = null
-      goHome()
-    }
-  })
+/** After a successful Purchase (Draft already dropped atomically in SQLite), return Home. */
+function onPurchaseCommitted(): void {
+  submitLock.markCommitted()
+  activeDraftId.value = null
+  draftHydratedId.value = null
+  void router.push('/')
 }
 
 function finish(): void {
   const m = mode.value
-  if (!m) return
+  if (!m || actionsDisabled.value) return
   error.value = null
   const input = buildInput(m)
   const reason = validatePurchase(input.lines, productLookup.value)
@@ -291,10 +290,15 @@ function finish(): void {
     error.value = reason
     return
   }
+  if (!submitLock.begin()) return
+  const onError = (err: Error): void => {
+    submitLock.release()
+    error.value = userFacingError(err, 'Could not record Purchase')
+  }
   if (editId.value) {
-    editPurchase.mutate({ id: editId.value, input }, { onSuccess: finishWithDraftCleanup })
+    editPurchase.mutate({ id: editId.value, input }, { onSuccess: onPurchaseCommitted, onError })
   } else {
-    createPurchase.mutate(input, { onSuccess: finishWithDraftCleanup })
+    createPurchase.mutate(input, { onSuccess: onPurchaseCommitted, onError })
   }
 }
 
@@ -302,27 +306,40 @@ function finish(): void {
 watch(
   editId,
   async () => {
-    if (!editId.value || lines.value.length > 0) return
-    const txn = await fetchTransaction(editId.value)
-    if (!txn || txn.type !== 'PU') return
-    mode.value = txn.saleMode ?? 'cash'
-    counterpartyMode.value =
-      txn.customerId != null ? 'customer' : txn.walkinName ? 'walkin' : 'customer'
-    customerId.value = txn.customerId
-    walkinName.value = txn.walkinName ?? ''
-    walkinPlace.value = txn.walkinPlace ?? ''
-    walkinPhone.value = txn.walkinPhone ?? ''
-    additionalCharges.value = txn.additionalCharges || null
-    upiCollected.value = txn.upiOut || null
-    remarks.value = txn.remarks ?? ''
-    lines.value = txn.lines.map((l) => ({
-      productId: l.productId,
-      isLoose: l.isLoose,
-      bagSizeG: l.bagSizeG,
-      quintalRate: l.quintalRate,
-      perKgRate: l.perKgRate,
-      qty: l.qty
-    }))
+    if (!editId.value || lines.value.length > 0 || editRefused.value || editLoading.value) return
+    editLoading.value = true
+    try {
+      const txn = await fetchTransaction(editId.value)
+      if (!txn || txn.type !== 'PU') {
+        editRefused.value = true
+        error.value = 'This Purchase cannot be edited.'
+        return
+      }
+      mode.value = txn.saleMode ?? 'cash'
+      counterpartyMode.value =
+        txn.customerId != null ? 'customer' : txn.walkinName ? 'walkin' : 'customer'
+      customerId.value = txn.customerId
+      walkinName.value = txn.walkinName ?? ''
+      walkinPlace.value = txn.walkinPlace ?? ''
+      walkinPhone.value = txn.walkinPhone ?? ''
+      additionalCharges.value = txn.additionalCharges || null
+      upiCollected.value = txn.upiOut || null
+      remarks.value = txn.remarks ?? ''
+      lines.value = txn.lines.map((l) => ({
+        productId: l.productId,
+        isLoose: l.isLoose,
+        bagSizeG: l.bagSizeG,
+        quintalRate: l.quintalRate,
+        perKgRate: l.perKgRate,
+        qty: l.qty
+      }))
+      if (txn.voided) {
+        editRefused.value = true
+        error.value = 'Already-voided Purchases cannot be edited.'
+      }
+    } finally {
+      editLoading.value = false
+    }
   },
   { immediate: true }
 )
@@ -338,6 +355,7 @@ watch(
       return
     }
     applyDraftPayload(draft.payload)
+    submitLock.reset()
     activeDraftId.value = draft.id
     draftHydratedId.value = draft.id
     error.value = null
@@ -392,6 +410,10 @@ watch(
           </button>
         </div>
       </div>
+
+      <p v-if="!mode && error" class="text-sm text-destructive" data-testid="purchase-error">
+        {{ error }}
+      </p>
 
       <!-- The workspace: three cards that adapt to the chosen mode -->
       <template v-if="mode">
@@ -543,7 +565,7 @@ watch(
                   variant="outline"
                   type="button"
                   data-testid="purchase-save-draft"
-                  :disabled="savePurchaseDraft.isPending.value"
+                  :disabled="actionsDisabled"
                   @click="saveDraft"
                 >
                   <Save class="mr-2 size-4" />
@@ -554,14 +576,21 @@ watch(
                   variant="outline"
                   type="button"
                   data-testid="purchase-clear-draft"
-                  :disabled="clearDraftMut.isPending.value"
+                  :disabled="actionsDisabled"
                   @click="clearActiveDraft"
                 >
                   <Trash2 class="mr-2 size-4" />
                   Clear Draft
                 </Button>
               </template>
-              <Button size="lg" :class="finishTint" data-testid="purchase-finish" @click="finish">
+              <Button
+                type="button"
+                size="lg"
+                :class="finishTint"
+                data-testid="purchase-finish"
+                :disabled="actionsDisabled"
+                @click="finish"
+              >
                 {{ isCredit ? 'Record — Credit' : 'Record — Cash' }}
               </Button>
             </div>

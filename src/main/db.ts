@@ -88,6 +88,7 @@ const SCHEMA = `
     remarks             TEXT,
     voided              INTEGER NOT NULL DEFAULT 0 CHECK (voided IN (0, 1)),
     successor_id        INTEGER REFERENCES journal(id),
+    client_request_id   TEXT,
     created_at          TEXT    NOT NULL DEFAULT (datetime('now')),
     CHECK (
       (
@@ -115,6 +116,9 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_journal_day ON journal(business_day_id);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_day_seq_rev
     ON journal(business_day_id, seq, rev);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_day_client_request
+    ON journal(business_day_id, client_request_id)
+    WHERE client_request_id IS NOT NULL;
 
   CREATE TABLE IF NOT EXISTS opening_stock (
     business_day_id  INTEGER NOT NULL REFERENCES business_day(id),
@@ -155,6 +159,7 @@ const SCHEMA = `
     remarks             TEXT,
     voided              INTEGER NOT NULL DEFAULT 0,
     successor_id        TEXT    REFERENCES txn(id),
+    client_request_id   TEXT,
     created_at          TEXT    NOT NULL DEFAULT (datetime('now'))
   );
 
@@ -180,6 +185,9 @@ const SCHEMA = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_txn_day      ON txn(business_day_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_day_client_request
+    ON txn(business_day_id, client_request_id)
+    WHERE client_request_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_txn_line_txn ON txn_line(txn_id);
 
   CREATE TABLE IF NOT EXISTS setting (

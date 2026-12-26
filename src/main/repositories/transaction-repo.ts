@@ -24,6 +24,7 @@ import {
   validateSale,
   type LineProductLookup
 } from '../../domain/transaction-rules'
+import { normalizeClientRequestId } from '../../domain/utils'
 
 interface TxnRow {
   id: string
@@ -136,6 +137,10 @@ export class TransactionRepo {
 
   createSale(input: CreateSaleInput, inherit?: { seq: number; rev: number }): Txn {
     const parsed = SaleWriteSchema.parse(input)
+    if (!inherit && parsed.clientRequestId != null) {
+      const existingId = this.findByClientRequestId(this.currentDayId(), parsed.clientRequestId)
+      if (existingId != null) return this.getById(existingId)!
+    }
     const products = this.productMeta()
     const productLookup = this.toLineProductLookup(products)
     const reason = validateSale(parsed.lines, productLookup, {
@@ -188,7 +193,9 @@ export class TransactionRepo {
         drawer,
         // Credit voucher print pre-reserves the same sequence the invoice will use (ADR-0009).
         reservedSeq: parsed.mode === 'credit' ? parsed.reservedSeq : null,
-        remarks: parsed.remarks
+        remarks: parsed.remarks,
+        clientRequestId: parsed.clientRequestId,
+        draftId: inherit ? null : parsed.draftId
       },
       inherit
     )
@@ -215,6 +222,10 @@ export class TransactionRepo {
 
   createPurchase(input: CreatePurchaseInput, inherit?: { seq: number; rev: number }): Txn {
     const parsed = PurchaseWriteSchema.parse(input)
+    if (!inherit && parsed.clientRequestId != null) {
+      const existingId = this.findByClientRequestId(this.currentDayId(), parsed.clientRequestId)
+      if (existingId != null) return this.getById(existingId)!
+    }
     const products = this.productMeta()
     const productLookup = this.toLineProductLookup(products)
     const reason = validatePurchase(parsed.lines, productLookup)
@@ -241,7 +252,9 @@ export class TransactionRepo {
         total,
         creditAmount: parsed.mode === 'credit' ? total : 0,
         drawer,
-        remarks: parsed.remarks
+        remarks: parsed.remarks,
+        clientRequestId: parsed.clientRequestId,
+        draftId: inherit ? null : parsed.draftId
       },
       inherit
     )
@@ -251,6 +264,11 @@ export class TransactionRepo {
     input: CreateStockTransferInput,
     inherit?: { seq: number; rev: number }
   ): Txn {
+    const clientRequestId = normalizeClientRequestId(input.clientRequestId)
+    if (!inherit && clientRequestId != null) {
+      const existingId = this.findByClientRequestId(this.currentDayId(), clientRequestId)
+      if (existingId != null) return this.getById(existingId)!
+    }
     const products = this.productMeta()
     const resolved: ResolvedLine[] = [
       ...input.source.map((leg) => this.resolveTransferLeg(leg, products, 'source', -1)),
@@ -262,7 +280,8 @@ export class TransactionRepo {
       {
         total: 0,
         drawer: ZERO_DRAWER,
-        remarks: input.remarks
+        remarks: input.remarks,
+        clientRequestId
       },
       inherit
     )
@@ -274,6 +293,10 @@ export class TransactionRepo {
     inherit?: { seq: number; rev: number }
   ): Txn {
     const parsed = MoneyTxnSchema.parse(input)
+    if (!inherit && parsed.clientRequestId != null) {
+      const existingId = this.findByClientRequestId(this.currentDayId(), parsed.clientRequestId)
+      if (existingId != null) return this.getById(existingId)!
+    }
     if ((type === 'EX' || type === 'IN') && parsed.discountAmount > 0) {
       throw new Error('Expense and Income cannot carry a discount')
     }
@@ -293,7 +316,8 @@ export class TransactionRepo {
         total: moneyRealized(parsed.cashCollected, parsed.upiCollected),
         discountAmount: type === 'RE' || type === 'PA' ? parsed.discountAmount : 0,
         drawer,
-        remarks: parsed.remarks
+        remarks: parsed.remarks,
+        clientRequestId: parsed.clientRequestId
       },
       inherit
     )
@@ -302,15 +326,21 @@ export class TransactionRepo {
   // ── Edit = void + successor (ADR-0007) ─────────────────────────────────────
 
   editSale(id: string, input: CreateSaleInput): Txn {
-    return this.replace(id, 'SA', (inherit) => this.createSaleWithInherit(input, inherit))
+    return this.replace(id, 'SA', normalizeClientRequestId(input.clientRequestId), (inherit) =>
+      this.createSaleWithInherit(input, inherit)
+    )
   }
 
   editPurchase(id: string, input: CreatePurchaseInput): Txn {
-    return this.replace(id, 'PU', (inherit) => this.createPurchaseWithInherit(input, inherit))
+    return this.replace(id, 'PU', normalizeClientRequestId(input.clientRequestId), (inherit) =>
+      this.createPurchaseWithInherit(input, inherit)
+    )
   }
 
   editStockTransfer(id: string, input: CreateStockTransferInput): Txn {
-    return this.replace(id, 'ST', (inherit) => this.createStockTransferWithInherit(input, inherit))
+    return this.replace(id, 'ST', normalizeClientRequestId(input.clientRequestId), (inherit) =>
+      this.createStockTransferWithInherit(input, inherit)
+    )
   }
 
   editMoneyTxn(
@@ -318,7 +348,9 @@ export class TransactionRepo {
     type: Extract<TxnType, 'RE' | 'PA' | 'EX' | 'IN'>,
     input: CreateMoneyTxnInput
   ): Txn {
-    return this.replace(id, type, (inherit) => this.createMoneyTxnWithInherit(type, input, inherit))
+    return this.replace(id, type, normalizeClientRequestId(input.clientRequestId), (inherit) =>
+      this.createMoneyTxnWithInherit(type, input, inherit)
+    )
   }
 
   // ── Internals ──────────────────────────────────────────────────────────────
@@ -328,17 +360,30 @@ export class TransactionRepo {
     return { seq: original.seq, rev: original.rev + 1 }
   }
 
+  private findByClientRequestId(dayId: number, clientRequestId: string): string | null {
+    const row = this.db
+      .prepare(`SELECT id FROM txn WHERE business_day_id = ? AND client_request_id = ?`)
+      .get(dayId, clientRequestId) as { id: string } | undefined
+    return row?.id ?? null
+  }
+
   private replace(
     id: string,
     type: TxnType,
+    clientRequestId: string | null,
     create: (inherit: { seq: number; rev: number }) => Txn
   ): Txn {
-    const original = this.getById(id)
-    if (!original) throw new Error(`Transaction ${id} not found`)
-    if (original.type !== type) throw new Error(`Transaction ${id} is not a ${type}`)
-    if (original.voided) throw new Error('Already-voided transactions cannot be edited (ADR-0007)')
-
     const tx = this.db.transaction(() => {
+      if (clientRequestId != null) {
+        const existingId = this.findByClientRequestId(this.currentDayId(), clientRequestId)
+        if (existingId != null) return this.getById(existingId)!
+      }
+      const original = this.getById(id)
+      if (!original) throw new Error(`Transaction ${id} not found`)
+      if (original.type !== type) throw new Error(`Transaction ${id} is not a ${type}`)
+      if (original.voided)
+        throw new Error('Already-voided transactions cannot be edited (ADR-0007)')
+
       const successor = create(this.inheritFrom(original))
       this.db
         .prepare(`UPDATE txn SET voided = 1, successor_id = ? WHERE id = ?`)
@@ -353,15 +398,15 @@ export class TransactionRepo {
     input: CreateSaleInput,
     inherit: { seq: number; rev: number }
   ): Txn {
-    // reservedSeq is irrelevant on Edit — chain keeps the original base sequence.
-    return this.createSale({ ...input, reservedSeq: null }, inherit)
+    // reservedSeq and draftId are irrelevant on Edit — chain keeps the original base sequence.
+    return this.createSale({ ...input, reservedSeq: null, draftId: null }, inherit)
   }
 
   private createPurchaseWithInherit(
     input: CreatePurchaseInput,
     inherit: { seq: number; rev: number }
   ): Txn {
-    return this.createPurchase(input, inherit)
+    return this.createPurchase({ ...input, draftId: null }, inherit)
   }
 
   private createStockTransferWithInherit(
@@ -398,11 +443,18 @@ export class TransactionRepo {
       /** Pre-reserved seq (Credit Sale voucher print); ignored when inherit is set. */
       reservedSeq?: number | null
       remarks: string | null
+      clientRequestId?: string | null
+      draftId?: number | null
     },
     inherit?: { seq: number; rev: number }
   ): Txn {
     const day = this.currentDay()
+    const clientRequestId = fields.clientRequestId ?? null
     const tx = this.db.transaction(() => {
+      if (clientRequestId != null) {
+        const existingId = this.findByClientRequestId(day.id, clientRequestId)
+        if (existingId != null) return existingId
+      }
       const saleMode = fields.saleMode ?? null
       const seq =
         inherit?.seq ??
@@ -425,8 +477,8 @@ export class TransactionRepo {
              walkin_name, walkin_place, walkin_phone, label,
              cash_in, upi_in, cash_out, upi_out,
              additional_charges, loading_charges, loading_applied,
-             total, credit_amount, discount_amount, remarks
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             total, credit_amount, discount_amount, remarks, client_request_id
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           id,
@@ -450,7 +502,8 @@ export class TransactionRepo {
           fields.total,
           fields.creditAmount ?? 0,
           fields.discountAmount ?? 0,
-          fields.remarks
+          fields.remarks,
+          clientRequestId
         )
 
       const insertLine = this.db.prepare(
@@ -473,6 +526,16 @@ export class TransactionRepo {
           l.lineTotal,
           l.loadingCharge
         )
+      }
+      // Atomically drop any resumed Draft as part of the same ledger commit (ADR-0010).
+      // Enforce Draft type and existence so one Draft can never commit twice or cross-delete.
+      if (fields.draftId != null) {
+        const deleted = this.db
+          .prepare(`DELETE FROM draft WHERE id = ? AND business_day_id = ? AND type = ?`)
+          .run(fields.draftId, day.id, type)
+        if (deleted.changes !== 1) {
+          throw new Error('Draft not found or already finished')
+        }
       }
       // Finished ledger write — invalidate any prior EOD export watermark.
       this.db
