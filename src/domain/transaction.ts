@@ -110,10 +110,10 @@ export interface BusinessDay {
   openedAt: string
   closedAt: string | null
   /**
-   * Monotonic watermark for the open day's finished ledger.
+   * Monotonic watermark for the open day's exportable records.
    * Bumped on every finished txn create / Edit void-successor (sales, purchases,
-   * stock transfers, money txns). Starts at 0 for a new Business Day.
-   * Drafts are outside the ledger and do not bump this.
+   * stock transfers, money txns) and Journal create / Edit / Cancel. Starts at 0
+   * for a new Business Day. Drafts are outside the ledger and do not bump this.
    */
   ledgerGeneration: number
   /**

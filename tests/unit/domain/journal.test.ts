@@ -3,6 +3,7 @@ import {
   CreateJournalSchema,
   displayJournalSerial,
   journalNameMatchesCustomer,
+  journalsFromDayEntries,
   mergeDayList,
   parseCreateJournalInput,
   txnsFromDayEntries,
@@ -123,5 +124,6 @@ describe('mergeDayList', () => {
     const entries = mergeDayList([older, newerTxn], [journal])
     expect(entries.map((e) => e.id)).toEqual(['journal:1', 'RE-2-01012026', 'RE-1-01012026'])
     expect(txnsFromDayEntries(entries)).toEqual([newerTxn, older])
+    expect(journalsFromDayEntries(entries)).toEqual([journal])
   })
 })

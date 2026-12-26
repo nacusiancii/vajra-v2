@@ -81,7 +81,7 @@ export interface VajraApi {
   currentBusinessDay(): Promise<BusinessDay>
   inventory(): Promise<InventoryRow[]>
   /** Capture last_export_generation after a successful End of Day Report export. */
-  recordEodExport(): Promise<BusinessDay>
+  recordEodExport(exportedGeneration?: number): Promise<BusinessDay>
   /**
    * Change the open Business Day startDate when the day has no finished txns and no Drafts.
    * @param startDate YYYY-MM-DD
@@ -94,7 +94,7 @@ export interface VajraApi {
   listTransactions(): Promise<Txn[]>
   /**
    * Merged txn + Journal view model for Transactions & Records.
-   * Must not be passed to summariseDrawer, EOD, or inventory.
+   * Must not be passed directly to summariseDrawer or inventory.
    */
   listDayEntries(): Promise<DayEntry[]>
   getTransaction(id: string): Promise<Txn | null>

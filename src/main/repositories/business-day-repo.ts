@@ -101,17 +101,25 @@ export class BusinessDayRepo {
 
   /**
    * Record a successful End of Day Report export against the open Business Day.
-   * Sets last_export_generation = ledger_generation so Approve may unlock.
+   * Stamps the pre-read `exportedGeneration` (when valid and ≤ current ledger_generation)
+   * so any write that occurred while building the export keeps Approve Rollover locked.
    */
-  recordEodExport(): BusinessDay {
+  recordEodExport(exportedGeneration?: number): BusinessDay {
     const day = this.current()
+    const target =
+      exportedGeneration != null &&
+      Number.isInteger(exportedGeneration) &&
+      exportedGeneration >= 0 &&
+      exportedGeneration <= day.ledgerGeneration
+        ? exportedGeneration
+        : day.ledgerGeneration
     this.db
       .prepare(
         `UPDATE business_day
-         SET last_export_generation = ledger_generation
+         SET last_export_generation = ?
          WHERE id = ? AND status = 'open'`
       )
-      .run(day.id)
+      .run(target, day.id)
     return this.current()
   }
 
@@ -171,7 +179,7 @@ export class BusinessDayRepo {
   approveRollover(nextStartDate: string): BusinessDay {
     const day = this.current()
     if (!canApproveRollover(day)) {
-      throw new Error('Export Report after the latest transactions before approving Rollover')
+      throw new Error('Export Report after the latest entries before approving Rollover')
     }
     const closing = this.inventory()
     const startDate = resolveNextBusinessDayStartDate(nextStartDate, day.startDate, localToday())
