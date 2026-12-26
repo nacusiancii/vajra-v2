@@ -8,7 +8,8 @@ import type { Txn } from '@domain/transaction'
  * The same component is the on-screen preview and the PDF page, so screen and
  * paper can't drift. Black on white in both themes — it is paper.
  *
- * Customer-face strings arrive already resolved (Telugu first, ADR-0003).
+ * Customer-face strings arrive already resolved (bilingual English / Telugu
+ * for customer & product names, ADR-0003).
  */
 const props = withDefaults(
   defineProps<{
@@ -38,36 +39,48 @@ function lineProductName(productId: number, englishName: string): string {
 </script>
 
 <template>
-  <div class="quotation-sheet bg-white p-[6mm] text-[11px] leading-snug text-black">
+  <div class="quotation-sheet bg-white p-[5mm] text-[10.5px] leading-snug text-black">
     <div class="flex items-start justify-between gap-2">
       <span>
         S.No <span class="font-semibold tabular-nums" data-testid="sale-number">{{ txn.id }}</span>
       </span>
-      <span class="shrink-0 tabular-nums">తేది {{ formatSlipDate(date) }}</span>
+      <span class="shrink-0 tabular-nums"
+        >తేది <span data-testid="slip-date">{{ formatSlipDate(date) }}</span></span
+      >
     </div>
-    <div class="my-2 text-center">
-      <p v-if="companyName.trim()" class="text-base font-bold" data-testid="slip-company">
-        {{ companyName }}
-      </p>
+    <div class="my-1.5 text-center">
       <p class="text-xs font-semibold tracking-widest">QUOTATION</p>
+      <p
+        v-if="companyName.trim()"
+        class="break-words text-base font-bold leading-tight"
+        data-testid="slip-company"
+      >
+        {{ companyName.trim() }}
+      </p>
     </div>
     <div class="flex justify-between gap-2">
-      <span>కొనుగోలుదారు</span>
-      <span class="text-right font-semibold" data-testid="slip-customer">{{ customerName }}</span>
+      <span class="shrink-0">కొనుగోలుదారు</span>
+      <span class="min-w-0 break-words text-right font-semibold" data-testid="slip-customer">{{
+        customerName
+      }}</span>
     </div>
     <div class="flex justify-between gap-2">
-      <span>గ్రామం</span>
-      <span class="text-right" data-testid="slip-place">{{ place.trim() || '—' }}</span>
+      <span class="shrink-0">గ్రామం</span>
+      <span class="min-w-0 break-words text-right" data-testid="slip-place">{{
+        place.trim() || '—'
+      }}</span>
     </div>
     <div class="flex justify-between gap-2">
-      <span>ఫోన్ నం.</span>
-      <span class="tabular-nums" data-testid="slip-phone">{{ phone.trim() || '—' }}</span>
+      <span class="shrink-0">ఫోన్ నం.</span>
+      <span class="min-w-0 break-words text-right tabular-nums" data-testid="slip-phone">{{
+        phone.trim() || '—'
+      }}</span>
     </div>
 
-    <div class="my-2 border-t border-black" />
+    <div class="my-1.5 border-t border-black" />
 
     <div v-for="line in txn.lines" :key="line.id" class="flex justify-between gap-2 py-0.5">
-      <span data-testid="slip-line-product">
+      <span class="min-w-0 break-words" data-testid="slip-line-product">
         {{ lineProductName(line.productId, line.productName) }}
         <!-- Bag: bags × quintals per bag × Quintal Rate. Loose: kg × price/kg. -->
         <span v-if="line.isLoose" class="block tabular-nums" data-testid="slip-line-loose">
@@ -81,7 +94,7 @@ function lineProductName(productId: number, englishName: string): string {
       <span class="shrink-0 tabular-nums">{{ formatRupees(line.lineTotal) }}</span>
     </div>
 
-    <div class="my-2 border-t border-black" />
+    <div class="my-1.5 border-t border-black" />
 
     <div v-if="txn.loadingCharges" class="flex justify-between" data-testid="slip-loading">
       <span>Loading</span><span class="tabular-nums">{{ formatRupees(txn.loadingCharges) }}</span>
@@ -122,5 +135,21 @@ function lineProductName(productId: number, englishName: string): string {
   width: 100mm;
   min-height: 210mm;
   box-sizing: border-box;
+}
+
+@media print {
+  /* Let @page (100mm × 210mm) own the printed page height so sub-pixel rounding
+     on min-height never pushes an accidental blank trailing page. If a long
+     cart overflows onto a second sheet, clone the 5mm padding and keep each
+     line item together with its formula. */
+  .quotation-sheet {
+    min-height: 0;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .quotation-sheet > div {
+    break-inside: avoid;
+  }
 }
 </style>

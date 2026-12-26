@@ -27,15 +27,16 @@ const props = withDefaults(
     /** Business Day date as YYYY-MM-DD (voucher face). */
     date: string
     /**
-     * Customer-facing counterparty name (ADR-0003): Telugu when set, else English;
-     * walk-in English as stored on the Sale.
+     * Customer-facing counterparty name (ADR-0003): bilingual `English / Telugu`
+     * when Telugu is set, else English; walk-in English as stored on the Sale.
      */
     customerName?: string
     /** Customer-facing place (ADR-0003) — Telugu when set, else English. */
     place?: string
     phone?: string
     /**
-     * productId → customer-face product name (Telugu preferred, English fallback).
+     * productId → customer-face product name (bilingual `English / Telugu` when
+     * Telugu is set, else English).
      */
     productFaceNames?: Record<number, string>
     /**

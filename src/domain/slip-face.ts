@@ -1,11 +1,13 @@
 /**
- * Customer-facing Sale Invoice / Credit Voucher face fields (ADR-0003).
+ * Customer-facing Quotation / Credit Voucher face fields (ADR-0003).
  *
  * Operator UI stays English. These helpers apply only to customer-facing
  * artifacts (SlipPreview, CreditVoucherPreview, and print paths that feed them).
  *
- * Telugu when present, otherwise English — no blank/handwriting gap for missing
- * translations. Walk-in sales use English strings stored on the Sale.
+ * Customer and product names render bilingual (`English / Telugu`) when a
+ * distinct Telugu translation is present, and English alone when missing (no
+ * dangling `/` or blank gap). Place stays Telugu-first with English fallback.
+ * Walk-in sales use the English strings stored on the Sale.
  */
 
 /** True when the finished Sale used walk-in (no Customer Master entry). */
@@ -14,24 +16,36 @@ export function isWalkinTxn(t: { customerId: number | null }): boolean {
 }
 
 /**
+ * Join English and Telugu names as `English / Telugu`, trimming both sides,
+ * omitting missing halves, and deduplicating case-insensitively when equal.
+ */
+function formatBilingual(en: string | null | undefined, te: string | null | undefined): string {
+  const e = en?.trim() || ''
+  const t = te?.trim() || ''
+  if (!e) return t
+  if (!t) return e
+  if (e.toLowerCase() === t.toLowerCase()) return e
+  return `${e} / ${t}`
+}
+
+/**
  * Counterparty name on the customer face.
- * Walk-in → English walk-in label; master → nameTe when set, else English name.
+ * Walk-in → English walk-in label; master → `nameEn / nameTe` when both set
+ * and distinct (case-insensitive), else whichever is present.
  */
 export function slipFaceCustomerName(input: {
   isWalkin: boolean
   walkinName: string | null | undefined
   /** Customer Master Telugu name (ignored for walk-in). */
   nameTe: string | null | undefined
-  /** Customer Master English name (fallback when nameTe empty). */
+  /** Customer Master English name. */
   nameEn: string | null | undefined
 }): string {
   if (input.isWalkin) {
     const n = input.walkinName?.trim()
     return n || 'Walk in'
   }
-  const te = input.nameTe?.trim()
-  if (te) return te
-  return input.nameEn?.trim() || ''
+  return formatBilingual(input.nameEn, input.nameTe)
 }
 
 /**
@@ -55,12 +69,12 @@ export function slipFacePlace(input: {
 }
 
 /**
- * Product line name on the customer face: Telugu first, English when nameTe empty.
+ * Product line name on the customer face: `English / Telugu` when nameTe is set
+ * and distinct (case-insensitive), else English alone.
  */
 export function slipFaceProductName(
   englishName: string,
   nameTe: string | null | undefined
 ): string {
-  const te = nameTe?.trim()
-  return te || englishName
+  return formatBilingual(englishName, nameTe)
 }

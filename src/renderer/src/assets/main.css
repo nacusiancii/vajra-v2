@@ -28,6 +28,8 @@
   html,
   body {
     background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
   body > :not(.print-root) {
     display: none !important;

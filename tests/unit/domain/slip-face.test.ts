@@ -39,7 +39,7 @@ describe('slip-face (ADR-0003)', () => {
       ).toBe('Walk in')
     })
 
-    it('uses Telugu for master when set; English when missing', () => {
+    it('shows both English and Telugu for master when set; English alone when missing', () => {
       expect(
         slipFaceCustomerName({
           isWalkin: false,
@@ -47,7 +47,7 @@ describe('slip-face (ADR-0003)', () => {
           nameTe: 'రవి కుమార్',
           nameEn: 'Ravi Kumar'
         })
-      ).toBe('రవి కుమార్')
+      ).toBe('Ravi Kumar / రవి కుమార్')
       expect(
         slipFaceCustomerName({
           isWalkin: false,
@@ -64,6 +64,33 @@ describe('slip-face (ADR-0003)', () => {
           nameEn: 'Ravi Kumar'
         })
       ).toBe('Ravi Kumar')
+    })
+
+    it('deduplicates case-insensitively and avoids dangling slashes', () => {
+      expect(
+        slipFaceCustomerName({
+          isWalkin: false,
+          walkinName: null,
+          nameTe: '  ravi kumar  ',
+          nameEn: 'Ravi Kumar'
+        })
+      ).toBe('Ravi Kumar')
+      expect(
+        slipFaceCustomerName({
+          isWalkin: false,
+          walkinName: null,
+          nameTe: 'రవి కుమార్',
+          nameEn: '  '
+        })
+      ).toBe('రవి కుమార్')
+      expect(
+        slipFaceCustomerName({
+          isWalkin: false,
+          walkinName: null,
+          nameTe: null,
+          nameEn: null
+        })
+      ).toBe('')
     })
   })
 
@@ -111,11 +138,12 @@ describe('slip-face (ADR-0003)', () => {
   })
 
   describe('slipFaceProductName', () => {
-    it('prefers Telugu and falls back to English when empty', () => {
-      expect(slipFaceProductName('Toor Dal', 'కందిపప్పు')).toBe('కందిపప్పు')
+    it('shows English / Telugu when set, English alone when empty, and deduplicates', () => {
+      expect(slipFaceProductName('Toor Dal', 'కందిపప్పు')).toBe('Toor Dal / కందిపప్పు')
       expect(slipFaceProductName('Toor Dal', null)).toBe('Toor Dal')
       expect(slipFaceProductName('Toor Dal', '')).toBe('Toor Dal')
       expect(slipFaceProductName('Toor Dal', '  ')).toBe('Toor Dal')
+      expect(slipFaceProductName('  Toor Dal  ', ' toor dal ')).toBe('Toor Dal')
     })
   })
 })
