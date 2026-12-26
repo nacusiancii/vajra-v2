@@ -7,7 +7,7 @@
  */
 
 import { z } from 'zod'
-import type { Txn } from './transaction'
+import type { SerialScheme, Txn } from './transaction'
 
 export interface JournalLeg {
   name: string
@@ -19,13 +19,15 @@ export interface Journal {
   id: number
   seq: number
   rev: number
+  /** Active serial scheme of the owning Business Day; defaults to 'v2'. */
+  serialScheme?: SerialScheme
   debit: JournalLeg | null
   credit: JournalLeg | null
   remarks: string | null
   voided: boolean
   /** Integer PK of the successor row; null on live tips and on cancelled (void-without-successor) rows. */
   successorId: number | null
-  /** Display serial of the successor when voided-with-successor (`J-4.1`); null otherwise. Hydrated at read. */
+  /** Display serial of the successor when voided-with-successor (`J4.1` on v2, `J-4.1` on v1); null otherwise. Hydrated at read. */
   successorSerial: string | null
   createdAt: string
 }
@@ -41,8 +43,11 @@ export type DayEntry =
   | { kind: 'txn'; createdAt: string; id: string; txn: Txn }
   | { kind: 'journal'; createdAt: string; id: string; journal: Journal }
 
-export function displayJournalSerial(j: Pick<Journal, 'seq' | 'rev'>): string {
-  return j.rev > 0 ? `J-${j.seq}.${j.rev}` : `J-${j.seq}`
+export function displayJournalSerial(
+  j: Pick<Journal, 'seq' | 'rev'> & { serialScheme?: SerialScheme }
+): string {
+  const prefix = j.serialScheme === 'v1' ? 'J-' : 'J'
+  return j.rev > 0 ? `${prefix}${j.seq}.${j.rev}` : `${prefix}${j.seq}`
 }
 
 export function mergeDayList(txns: Txn[], journals: Journal[]): DayEntry[] {

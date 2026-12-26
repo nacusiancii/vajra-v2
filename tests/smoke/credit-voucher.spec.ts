@@ -80,9 +80,12 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   // The panel shows the voucher, not a Quotation preview.
   await expect(page.getByTestId('sale-invoice')).toHaveCount(0)
 
-  await expect(page.getByTestId('credit-finish-sale-id')).toHaveText(/^SA-R-\d+-\d{8}$/)
-  const txnId = await page.getByTestId('credit-finish-sale-id').innerText()
-  await expect(page.getByTestId('voucher-number')).toHaveText(txnId)
+  // Printed Credit Voucher & finish badge show the date-free serial (no -DDMMYYYY).
+  await expect(page.getByTestId('credit-finish-sale-id')).toHaveText('CS1')
+  const printedSerial = await page.getByTestId('credit-finish-sale-id').innerText()
+  await expect(page.getByTestId('voucher-number')).toHaveText(printedSerial)
+  await expect(page.getByTestId('voucher-stub')).toContainText(`No ${printedSerial}`)
+  await expect(page.getByTestId('voucher-stub')).not.toContainText(/CS1-\d{8}/)
 
   // Voucher front: company, date, place, mobile, customer, amount.
   await expect(page.getByTestId('voucher-front')).toBeVisible()
@@ -104,6 +107,8 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   // Back is collapsible on the finish panel — expand and check lines.
   await page.getByTestId('voucher-show-back').click()
   await expect(page.getByTestId('voucher-back')).toBeVisible()
+  await expect(page.getByTestId('voucher-back')).toContainText(`${printedSerial} ·`)
+  await expect(page.getByTestId('voucher-back')).not.toContainText(/CS1-\d{8}/)
   const line = page.getByTestId('voucher-line')
   await expect(line).toHaveCount(1)
   await expect(line).toContainText('Toor Dal')
@@ -112,12 +117,19 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
 
   // ADR-0012: Print & finish saves the voucher as one duplex sheet (front + back)
   // and the Quotation (two copies, from Settings) as its own file.
+  // PDF filenames retain the full stored txn.id (with -DDMMYYYY) so files never collide across days.
   await expect(page.getByTestId('credit-finish-done')).toHaveText('Print & finish')
   await page.getByTestId('credit-finish-done').click()
   await expect(page.getByTestId('toast')).toContainText('Saved 2 PDFs to')
   const printDir = (await electronApp.evaluate(() => process.env.VAJRA_PRINT_DIR)) as string
-  assertPdfGeometry(findPrintedPdf(printDir, '_voucher.pdf'), 2, 'landscape')
-  assertPdfGeometry(findPrintedPdf(printDir, '_quotation.pdf'), 2, 'upright')
+  const voucherPdf = findPrintedPdf(printDir, '_voucher.pdf')
+  const quotationPdf = findPrintedPdf(printDir, '_quotation.pdf')
+  expect(path.basename(voucherPdf)).toMatch(new RegExp(`^${printedSerial}-\\d{8}_voucher\\.pdf$`))
+  expect(path.basename(quotationPdf)).toMatch(
+    new RegExp(`^${printedSerial}-\\d{8}_quotation\\.pdf$`)
+  )
+  assertPdfGeometry(voucherPdf, 2, 'landscape')
+  assertPdfGeometry(quotationPdf, 2, 'upright')
 
   // Done returns Home; open ledger for the one credit Sale.
   await expect(page.getByTestId('home-page')).toBeVisible()

@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
-import type { Txn } from '@domain/transaction'
+import { printedTxnSerial, type Txn } from '@domain/transaction'
 import { usePrintToPdf } from '@/lib/print-to-pdf'
 import CreditVoucherPreview, { type VoucherLine } from './CreditVoucherPreview.vue'
 import CreditVoucherSheet from './CreditVoucherSheet.vue'
@@ -109,6 +109,7 @@ async function onDone(): Promise<void> {
 }
 
 const quotationCopies = computed(() => (props.printTwoCopies ? 2 : 1))
+const printedId = computed(() => (props.txn ? printedTxnSerial(props.txn) : null))
 
 /** What Done will print, in one line. */
 const printSummary = computed(() => {
@@ -168,7 +169,7 @@ function setPrintTwoCopies(v: boolean | 'indeterminate'): void {
             class="border-amber-400 font-mono tabular-nums text-amber-800 dark:text-amber-200"
             data-testid="credit-finish-sale-id"
           >
-            {{ txn.id }}
+            {{ printedId }}
           </Badge>
         </div>
       </DialogHeader>
@@ -178,7 +179,7 @@ function setPrintTwoCopies(v: boolean | 'indeterminate'): void {
         <CreditVoucherPreview
           v-model:show-back="showVoucherBack"
           collapsible-back
-          :transaction-id="txn.id"
+          :transaction-id="printedId"
           :company-name="companyName"
           :date="date"
           :customer-name="customerName"
@@ -250,7 +251,7 @@ function setPrintTwoCopies(v: boolean | 'indeterminate'): void {
         v-for="side in ['front', 'back'] as const"
         :key="side"
         :side="side"
-        :transaction-id="txn.id"
+        :transaction-id="printedId"
         :company-name="companyName"
         :date="date"
         :customer-name="customerName"

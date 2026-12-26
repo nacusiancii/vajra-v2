@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app } from 'electron'
+import { localToday } from '../domain/business-day'
 import { MIGRATIONS, OLDEST_RELEASED_SCHEMA, SCHEMA_VERSION } from './schema-migrations'
 
 let db: Database.Database | null = null
@@ -64,6 +65,9 @@ const SCHEMA = `
     -- High-water for Credit Sale sequences reserved at voucher print before finish (ADR-0009).
     -- Invoice and voucher share the same transaction ID; this only holds pre-finish reservations.
     credit_sale_reserved INTEGER NOT NULL DEFAULT 0,
+    -- Serial numbering scheme for this Business Day (ADR-0009, ADR-0013).
+    -- Migrated v7 days stay 'v1' until Rollover; fresh v8 days and post-Rollover days open 'v2'.
+    serial_scheme TEXT NOT NULL DEFAULT 'v2' CHECK (serial_scheme IN ('v1', 'v2')),
     -- Exportable-record watermark: bumped on every finished txn write and Journal write (create / Edit / Cancel).
     -- last_export_generation is set when EOD export succeeds; Approve requires equality.
     ledger_generation INTEGER NOT NULL DEFAULT 0,
@@ -233,7 +237,7 @@ function open(dbPath: string): Database.Database {
  *   Never wiped; a missing step fails loudly and leaves the file untouched.
  * - Newer version (file from a newer app): fail loudly. Never wipe newer data.
  */
-function openAtCurrentVersion(dbPath: string): Database.Database {
+export function openAtCurrentVersion(dbPath: string): Database.Database {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true })
 
   let database = open(dbPath)
@@ -288,10 +292,10 @@ export function getDb(): Database.Database {
  * none, so bootstrap one anchored to today with empty Opening Stock. Subsequent days are
  * opened by Rollover approval.
  */
-function ensureOpenBusinessDay(database: Database.Database): void {
+export function ensureOpenBusinessDay(database: Database.Database): void {
   const open = database.prepare(`SELECT id FROM business_day WHERE status = 'open'`).get()
   if (!open) {
-    database.prepare(`INSERT INTO business_day (start_date) VALUES (date('now'))`).run()
+    database.prepare(`INSERT INTO business_day (start_date) VALUES (?)`).run(localToday())
   }
 }
 

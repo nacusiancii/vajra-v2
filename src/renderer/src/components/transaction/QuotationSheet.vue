@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatQty, formatRupees, formatSlipDate } from '@/lib/format'
 import { QUINTAL_G } from '@domain/units'
-import type { Txn } from '@domain/transaction'
+import { printedTxnSerial, type Txn } from '@domain/transaction'
 
 /**
  * The Quotation as it lands on paper: a 10 cm × 21 cm upright sheet (ADR-0012).
@@ -42,7 +42,10 @@ function lineProductName(productId: number, englishName: string): string {
   <div class="quotation-sheet bg-white p-[5mm] text-[10.5px] leading-snug text-black">
     <div class="flex items-start justify-between gap-2">
       <span>
-        S.No <span class="font-semibold tabular-nums" data-testid="sale-number">{{ txn.id }}</span>
+        S.No
+        <span class="font-semibold tabular-nums" data-testid="sale-number">{{
+          printedTxnSerial(txn)
+        }}</span>
       </span>
       <span class="shrink-0 tabular-nums"
         >తేది <span data-testid="slip-date">{{ formatSlipDate(date) }}</span></span
@@ -119,7 +122,7 @@ function lineProductName(productId: number, englishName: string): string {
     </template>
     <div v-else class="flex justify-between">
       <span>Credit Voucher</span>
-      <span class="tabular-nums" data-testid="slip-voucher-id">{{ txn.id }}</span>
+      <span class="tabular-nums" data-testid="slip-voucher-id">{{ printedTxnSerial(txn) }}</span>
     </div>
 
     <div v-if="txn.remarks" class="mt-2 border-t border-black pt-2" data-testid="slip-remarks">

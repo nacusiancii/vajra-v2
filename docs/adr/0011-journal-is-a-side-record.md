@@ -4,7 +4,7 @@ Status: accepted (updated when the End of Day Report added the Journals sheet).
 
 Cashiers need a **Journal**: a note for the open Business Day with an optional **debit** party+amount and an optional **credit** party+amount (at least one side required). Amounts need not match. There is no cash/UPI split. The note must not move Inventory, drawer, Credit Sales Total, or Credit Purchases Total.
 
-A Journal lives in its own SQLite table, scoped to the open Business Day, separate from the transactional ledger (`txn` / `txn_line`). It is **not** a `TxnType` and does not receive a `JO` transaction-ID code (ADR-0009). Display serial is `J-{seq}` / `J-{seq}.{rev}` — a Journal serial, not a transaction ID. Storage and successor pointers use the integer primary key.
+A Journal lives in its own SQLite table, scoped to the open Business Day, separate from the transactional ledger (`txn` / `txn_line`). It is **not** a `TxnType` and does not receive a `JO` transaction-ID code (ADR-0009). Display serial is `J{seq}` / `J{seq}.{rev}` on `v2` Business Days (`J-{seq}` / `J-{seq}.{rev}` on legacy `v1` days until Rollover) — a Journal serial, not a transaction ID. Storage and successor pointers use the integer primary key.
 
 **Edit** is Void+Successor on the Journal table (same cashier word as ADR-0007, same chain mechanics: live tip only; already-voided rows cannot be edited). **Cancel** (Delete) voids the live tip without a successor. That exception is Journal-only because Journals are notes, not projection inputs; transactional rows still never void without a successor (ADR-0007 is not relaxed).
 

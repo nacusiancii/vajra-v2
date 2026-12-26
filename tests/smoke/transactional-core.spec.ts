@@ -60,9 +60,9 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   await expect(page.getByTestId('sale-cash')).toHaveValue('6000')
   await page.getByTestId('sale-finish').click()
 
-  // Slip preview shows the would-be Sale Invoice with the transaction ID (ADR-0009).
+  // Slip preview shows the date-free printed serial (ADR-0009 v2).
   await expect(page.getByTestId('slip-preview')).toBeVisible()
-  await expect(page.getByTestId('sale-number')).toHaveText(/^SA-C-1-\d{8}$/)
+  await expect(page.getByTestId('sale-number')).toHaveText('S1')
   await page.getByTestId('slip-done').click()
 
   // Done returns Home; open ledger to confirm both transactions and drawer.
@@ -73,7 +73,7 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
   await expect(rows).toHaveCount(2)
   await expect(rows.filter({ hasText: 'Credit Purchase' }).getByRole('cell')).toHaveText([
     'Credit Purchase',
-    'R-1',
+    'CP1',
     '—',
     '—',
     '—',
@@ -171,7 +171,7 @@ test('Inventory shows both sides of a corrected Stock Transfer in each product�
   await expect(target.getByTestId('transfer-qty')).toHaveValue('6')
   await page.getByTestId('transfer-finish').click()
 
-  await page.getByRole('button', { name: 'Edit Stock Transfer #1' }).click()
+  await page.getByRole('button', { name: 'Edit Stock Transfer #ST1' }).click()
   await expect(target.getByTestId('transfer-qty')).toHaveValue('6')
   await target.getByTestId('transfer-qty').fill('5')
   await page.getByTestId('transfer-finish').click()

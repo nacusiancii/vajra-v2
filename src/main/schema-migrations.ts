@@ -4,7 +4,7 @@ import type { Database } from 'better-sqlite3'
  * Schema version, stored in SQLite's `PRAGMA user_version`. Bump when the schema
  * changes, and add the matching step to MIGRATIONS in the same change (ADR-0013).
  */
-export const SCHEMA_VERSION = 7
+export const SCHEMA_VERSION = 8
 
 /**
  * The schema shipped in v1.0.0, the first public release. A database at this
@@ -18,7 +18,19 @@ export const OLDEST_RELEASED_SCHEMA = 7
  * Every version from OLDEST_RELEASED_SCHEMA up to SCHEMA_VERSION - 1 needs a step;
  * a unit test enforces it so a bump without a migration fails CI, not the shop.
  */
-export const MIGRATIONS: Record<number, (database: Database) => void> = {}
+export const MIGRATIONS: Record<number, (database: Database) => void> = {
+  /**
+   * Add per-Business-Day serial_scheme ('v1' | 'v2').
+   * Existing installs keep 'v1' on their open Business Day so new entries and Edit
+   * successors never mix schemes within the same day; the next Rollover opens with 'v2'.
+   */
+  7: (database) => {
+    database.exec(`
+      ALTER TABLE business_day ADD COLUMN serial_scheme TEXT NOT NULL DEFAULT 'v2' CHECK (serial_scheme IN ('v1', 'v2'));
+      UPDATE business_day SET serial_scheme = 'v1';
+    `)
+  }
+}
 
 /** Versions in the released range that have no migration step. Must be empty. */
 export function missingMigrations(): number[] {

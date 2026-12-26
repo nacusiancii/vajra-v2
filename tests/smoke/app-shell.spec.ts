@@ -73,7 +73,7 @@ test.describe('Home page', () => {
 
     const recent = page.getByTestId('recent-transactions')
     const row = recent.getByTestId('home-journal-row').first()
-    await expect(row).toContainText('J-1')
+    await expect(row).toContainText('J1')
     await expect(row).toContainText('Journal')
     await expect(row).toContainText('Ravi')
     await expect(row).toContainText('Dr')

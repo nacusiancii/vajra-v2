@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import QRCode from 'qrcode'
 import { formatQty, formatRupees, formatSlipDate } from '@/lib/format'
 import { amountInWords } from '@domain/amount-in-words'
+import { printedTxnSerial } from '@domain/transaction'
 import { upiPayUri } from '@domain/upi'
 import { QUINTAL_G } from '@domain/units'
 
@@ -50,6 +51,9 @@ const props = defineProps<{
 }>()
 
 const displayDate = computed(() => formatSlipDate(props.date))
+const displayId = computed(() =>
+  props.transactionId ? printedTxnSerial(props.transactionId) : '—'
+)
 const amountWords = computed(() => amountInWords(props.total))
 
 /** Pad style: ₹2 → "2-00". */
@@ -93,7 +97,7 @@ function formula(line: VoucherLine): string {
     <!-- Tear-off stub: stays with the shop's book -->
     <div class="voucher-stub space-y-1 px-[4.5mm] py-[4mm]" data-testid="voucher-stub">
       <p>
-        No <span class="font-semibold tabular-nums">{{ transactionId ?? '—' }}</span>
+        No <span class="font-semibold tabular-nums">{{ displayId }}</span>
       </p>
       <p class="break-words">వ్రాసి యిచ్చినవారు: {{ customerName }}</p>
       <p class="break-words">గ్రామం: {{ place.trim() || '—' }}</p>
@@ -115,7 +119,7 @@ function formula(line: VoucherLine): string {
           <span
             >No
             <span class="font-semibold tabular-nums" data-testid="voucher-number">{{
-              transactionId ?? '—'
+              displayId
             }}</span></span
           >
           <span class="text-base font-bold">చేవుత్తరము</span>
@@ -197,7 +201,7 @@ function formula(line: VoucherLine): string {
     <!-- Behind the voucher: the chosen products -->
     <div class="min-w-0 flex-1 px-[5mm] py-[4mm]">
       <p class="break-words text-center font-semibold">
-        {{ transactionId ?? '—' }} · {{ customerName }} ·
+        {{ displayId }} · {{ customerName }} ·
         <span data-testid="voucher-back-date">{{ displayDate }}</span>
       </p>
       <div class="my-1.5 border-t border-black" />
