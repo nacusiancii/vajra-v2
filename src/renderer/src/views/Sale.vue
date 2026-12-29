@@ -35,8 +35,8 @@ import {
   fetchDraft,
   fetchTransaction,
   useClearDraft,
-  useCreateSale,
-  useEditSale,
+  previewSale,
+  useFinishSale,
   useSaveSaleDraft
 } from '@/queries/transactions'
 import {
@@ -49,6 +49,7 @@ import { validateSaleDraftCounterparty, type SaleDraftPayload } from '@domain/dr
 import NumericField from '@/components/NumericField.vue'
 import { formatRupees } from '@/lib/format'
 import { formatMoneyDomain } from '@/lib/numeric-field'
+import type { SaleRequest } from '@shared/api'
 import { useSubmitLock } from '@/lib/submit-lock'
 import { userFacingError } from '@/lib/utils'
 import { normalizeWalkin, type CreateSaleInput, type SaleMode, type Txn } from '@domain/transaction'
@@ -78,8 +79,8 @@ const { data: products } = useProductsQuery()
 const { data: customers } = useCustomersQuery()
 const { data: settings } = useSettingsQuery()
 const { data: businessDay } = useBusinessDayQuery()
-const createSale = useCreateSale()
-const editSale = useEditSale()
+const finishSale = useFinishSale()
+let pendingSale: SaleRequest | null = null
 const saveSaleDraft = useSaveSaleDraft()
 const clearDraftMut = useClearDraft()
 
@@ -117,10 +118,10 @@ const remarks = ref('')
 const error = ref<string | null>(null)
 const editLoading = ref(false)
 const editRefused = ref(false)
-const finished = ref<Txn | null>(null)
-/** Cash Sale Quotation preview after finish. */
+const previewTxn = ref<Txn | null>(null)
+/** Cash Sale Quotation preview before commit. */
 const slipOpen = ref(false)
-/** Credit Sale finish panel (invoice + voucher together). */
+/** Credit Sale finish panel (Quotation and Credit Voucher). */
 const creditFinishOpen = ref(false)
 const submitLock = useSubmitLock({
   blockLeave: computed(() => slipOpen.value || creditFinishOpen.value)
@@ -270,8 +271,8 @@ const cashDue = computed(() => Math.max(total.value - (upiCollected.value ?? 0),
  * Telugu name is set, else English alone. Place is Telugu-first with English
  * fallback. Walk-in sales stay English. Phone comes from Customer Master or walk-in.
  */
-const finishedInvoiceCustomer = computed(() => {
-  const t = finished.value
+const previewCustomer = computed(() => {
+  const t = previewTxn.value
   if (!t) return ''
   const walkin = isWalkinTxn(t)
   const master = t.customerId != null ? customerList.value.find((c) => c.id === t.customerId) : null
@@ -282,8 +283,8 @@ const finishedInvoiceCustomer = computed(() => {
     nameEn: master?.name ?? t.customerName ?? null
   })
 })
-const finishedInvoicePlace = computed(() => {
-  const t = finished.value
+const previewPlace = computed(() => {
+  const t = previewTxn.value
   if (!t) return ''
   const walkin = isWalkinTxn(t)
   if (walkin) {
@@ -302,8 +303,8 @@ const finishedInvoicePlace = computed(() => {
     placeEn: master?.placeName ?? null
   })
 })
-const finishedInvoicePhone = computed(() => {
-  const t = finished.value
+const previewPhone = computed(() => {
+  const t = previewTxn.value
   if (!t) return ''
   if (t.customerId != null) {
     return customerList.value.find((c) => c.id === t.customerId)?.phone ?? ''
@@ -311,7 +312,7 @@ const finishedInvoicePhone = computed(() => {
   return t.walkinPhone ?? ''
 })
 /** productId → customer-face product name for slip / voucher lines. */
-const finishedProductFaceNames = computed(() => {
+const previewProductFaceNames = computed(() => {
   const map: Record<number, string> = {}
   for (const p of productList.value) {
     map[p.id] = slipFaceProductName(p.name, p.nameTe)
@@ -348,7 +349,7 @@ function buildInput(m: SaleMode): CreateSaleInput {
     discountAmount: discountAmount.value ?? 0,
     cashCollected: m === 'cash' ? cashDue.value : 0,
     upiCollected: m === 'cash' ? (upiCollected.value ?? 0) : 0,
-    // Sequence is assigned at commit; invoice + voucher share it on the finish panel.
+    // The preview and final write use the same sequence (ADR-0009).
     reservedSeq: null,
     remarks: remarks.value.trim() || null,
     clientRequestId: submitLock.clientRequestId.value,
@@ -443,12 +444,9 @@ function clearActiveDraft(): void {
   })
 }
 
-/** Open the finish preview after a committed Sale (Draft already dropped atomically in SQLite). */
+/** Keep the cart locked through printing, without touching the ledger or Draft. */
 function openFinishPreview(txn: Txn): void {
-  submitLock.markCommitted()
-  activeDraftId.value = null
-  draftHydratedId.value = null
-  finished.value = txn
+  previewTxn.value = txn
   if (txn.saleMode === 'credit') {
     // Credit finish defaults from Settings (Quotation on, one copy out of the box).
     creditPrintInvoice.value = settings.value?.creditPrintQuotation ?? true
@@ -460,7 +458,7 @@ function openFinishPreview(txn: Txn): void {
   }
 }
 
-function finish(): void {
+async function finish(): Promise<void> {
   const m = mode.value
   if (!m || actionsDisabled.value) return
   error.value = null
@@ -487,23 +485,25 @@ function finish(): void {
   }
 
   if (!submitLock.begin()) return
-  const onError = (err: Error): void => {
+  try {
+    const request = { input, editId: editId.value }
+    const preview = await previewSale(request)
+    pendingSale = request
+    openFinishPreview(preview)
+  } catch (err) {
     submitLock.release()
-    error.value = userFacingError(err, 'Could not finish Sale')
-  }
-  if (editId.value) {
-    editSale.mutate({ id: editId.value, input }, { onSuccess: openFinishPreview, onError })
-  } else {
-    createSale.mutate(input, { onSuccess: openFinishPreview, onError })
+    error.value = userFacingError(err, 'Could not prepare Sale')
   }
 }
 
-function onSlipDone(): void {
+async function commitSale(): Promise<void> {
+  if (!pendingSale || !previewTxn.value) throw new Error('Missing Sale preview')
+  await finishSale.mutateAsync({ request: pendingSale, expectedId: previewTxn.value.id })
+  submitLock.markCommitted()
+  pendingSale = null
+  activeDraftId.value = null
+  draftHydratedId.value = null
   slipOpen.value = false
-  void router.push('/')
-}
-
-function onCreditFinishDone(): void {
   creditFinishOpen.value = false
   void router.push('/')
 }
@@ -847,46 +847,48 @@ watch(
       <!-- Cash finish: Sale Invoice slip only -->
       <SlipPreview
         :open="slipOpen"
-        :txn="finished"
+        :txn="previewTxn"
         :printerless="settings?.printerless ?? false"
+        :printer-name="settings?.printerName ?? ''"
+        :commit="commitSale"
         :company-name="settings?.companyName ?? ''"
         :date="businessDay?.startDate ?? ''"
-        :customer-name="finishedInvoiceCustomer"
-        :place="finishedInvoicePlace"
-        :phone="finishedInvoicePhone"
-        :product-face-names="finishedProductFaceNames"
+        :customer-name="previewCustomer"
+        :place="previewPlace"
+        :phone="previewPhone"
+        :product-face-names="previewProductFaceNames"
         :print-customer-copy="printCustomerCopy"
         @update:open="
           (v) => {
-            if (v || finished == null) slipOpen = v
+            if (v || previewTxn == null) slipOpen = v
           }
         "
-        @done="onSlipDone"
       />
 
       <!-- Credit finish: invoice + voucher together (Print on / two copies off by default) -->
       <CreditFinishPanel
         :open="creditFinishOpen"
-        :txn="finished"
+        :txn="previewTxn"
         :printerless="settings?.printerless ?? false"
+        :printer-name="settings?.printerName ?? ''"
+        :commit="commitSale"
         :company-name="settings?.companyName ?? ''"
         :date="businessDay?.startDate ?? ''"
-        :customer-name="finishedInvoiceCustomer"
-        :place="finishedInvoicePlace"
-        :phone="finishedInvoicePhone"
-        :product-face-names="finishedProductFaceNames"
+        :customer-name="previewCustomer"
+        :place="previewPlace"
+        :phone="previewPhone"
+        :product-face-names="previewProductFaceNames"
         :print-invoice="creditPrintInvoice"
         :print-two-copies="creditPrintTwoCopies"
         :upi-id="settings?.upiId ?? ''"
         :interest-paise-per100="settings?.voucherInterestPaisePer100 ?? 200"
         @update:open="
           (v) => {
-            if (v || finished == null) creditFinishOpen = v
+            if (v || previewTxn == null) creditFinishOpen = v
           }
         "
         @update:print-invoice="(v) => (creditPrintInvoice = v)"
         @update:print-two-copies="(v) => (creditPrintTwoCopies = v)"
-        @done="onCreditFinishDone"
       />
     </div>
   </div>

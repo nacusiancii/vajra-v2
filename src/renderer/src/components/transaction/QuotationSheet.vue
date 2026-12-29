@@ -4,7 +4,7 @@ import { QUINTAL_G } from '@domain/units'
 import { printedTxnSerial, type Txn } from '@domain/transaction'
 
 /**
- * The Quotation as it lands on paper: a 10 cm × 21 cm upright sheet (ADR-0012).
+ * The Quotation as it lands on paper: the left 10 cm of portrait A5 (ADR-0012).
  * The same component is the on-screen preview and the PDF page, so screen and
  * paper can't drift. Black on white in both themes — it is paper.
  *
@@ -141,7 +141,7 @@ function lineProductName(productId: number, englishName: string): string {
 }
 
 @media print {
-  /* Let @page (100mm × 210mm) own the printed page height so sub-pixel rounding
+  /* Let @page (portrait A5) own the printed page height so sub-pixel rounding
      on min-height never pushes an accidental blank trailing page. If a long
      cart overflows onto a second sheet, clone the 5mm padding and keep each
      line item together with its formula. */

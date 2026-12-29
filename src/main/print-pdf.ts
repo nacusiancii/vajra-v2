@@ -1,5 +1,5 @@
 /**
- * Print to PDF (ADR-0012). Until the shop has its printer, "print" means: render
+ * Print to PDF (ADR-0012). When no printer is available, render
  * the window's print layout to a PDF, save it, and open it in the default viewer
  * so the shopkeeper can print or share it from there.
  *

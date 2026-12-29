@@ -139,9 +139,9 @@ export function assertPdfGeometry(
     ...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*\]/g)
   ]
   expect(boxes).toHaveLength(expectedPages)
-  // Quotation: 100 × 210 mm. Voucher: A5 landscape (210 × 148 mm). Allow Chromium rounding.
+  // A5 = 148 × 210 mm. Allow Chromium rounding.
   const [minW, maxW, minH, maxH] =
-    orientation === 'upright' ? [282, 284, 594, 596] : [594, 596, 418, 421]
+    orientation === 'upright' ? [418, 421, 594, 596] : [594, 596, 418, 421]
   for (const [, wStr, hStr] of boxes) {
     const w = Number(wStr)
     const h = Number(hStr)

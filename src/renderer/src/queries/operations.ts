@@ -8,7 +8,13 @@ import {
 import type { BusinessDay, InventoryRow, Txn } from '@domain/transaction'
 import { journalsFromDayEntries, txnsFromDayEntries } from '@domain/journal'
 import type { AppSettings } from '@domain/settings'
-import type { EodExportResult, SavePdfResult, SetDeletePasswordInput } from '@shared/api'
+import type {
+  EodExportResult,
+  PrintJob,
+  SavePdfResult,
+  ShopPrinter,
+  SetDeletePasswordInput
+} from '@shared/api'
 import { eodReportFilename } from '@shared/eod-filename'
 import { buildEodReportXlsx } from '@shared/eod-xlsx'
 import { ref, readonly } from 'vue'
@@ -165,10 +171,14 @@ export function useSetDeletePassword(): UseMutationReturnType<
   })
 }
 
-/**
- * Save the window's print layout as a PDF and open it (ADR-0012). The caller
- * mounts `.print-root` before calling and unmounts it after. Nothing to invalidate.
- */
-export function useSavePdf(): UseMutationReturnType<SavePdfResult, Error, string, unknown> {
-  return useMutation({ mutationFn: (filename: string) => window.api.savePdf(filename) })
+export function listPrinters(): Promise<ShopPrinter[]> {
+  return window.api.listPrinters()
+}
+
+export function printJob(name: string, job: PrintJob): Promise<void> {
+  return window.api.printJob(name, job)
+}
+
+export function savePdf(filename: string): Promise<SavePdfResult> {
+  return window.api.savePdf(filename)
 }

@@ -33,8 +33,8 @@ const api: VajraApi = {
   listTransactions: () => ipcRenderer.invoke(IPC.listTransactions),
   listDayEntries: () => ipcRenderer.invoke(IPC.listDayEntries),
   getTransaction: (id) => ipcRenderer.invoke(IPC.getTransaction, id),
-  createSale: (input) => ipcRenderer.invoke(IPC.createSale, input),
-  editSale: (id, input) => ipcRenderer.invoke(IPC.editSale, id, input),
+  previewSale: (request) => ipcRenderer.invoke(IPC.previewSale, request),
+  finishSale: (request, expectedId) => ipcRenderer.invoke(IPC.finishSale, request, expectedId),
   reserveCreditSaleSeq: () => ipcRenderer.invoke(IPC.reserveCreditSaleSeq),
   createPurchase: (input) => ipcRenderer.invoke(IPC.createPurchase, input),
   editPurchase: (id, input) => ipcRenderer.invoke(IPC.editPurchase, id, input),
@@ -61,6 +61,8 @@ const api: VajraApi = {
   setDeletePassword: (input) => ipcRenderer.invoke(IPC.setDeletePassword, input),
 
   exportEodReport: (input) => ipcRenderer.invoke(IPC.exportEodReport, input),
+  listPrinters: () => ipcRenderer.invoke(IPC.listPrinters),
+  printJob: (name, job) => ipcRenderer.invoke(IPC.printJob, name, job),
   savePdf: (filename) => ipcRenderer.invoke(IPC.savePdf, filename)
 }
 

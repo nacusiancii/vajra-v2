@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Printer } from '@lucide/vue'
+import { computed } from 'vue'
+import SalePrintActions from './SalePrintActions.vue'
 import {
   Dialog,
   DialogContent,
@@ -9,9 +9,7 @@ import {
   DialogFooter,
   DialogDescription
 } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
 import type { Txn } from '@domain/transaction'
-import { usePrintToPdf } from '@/lib/print-to-pdf'
 import QuotationSheet from './QuotationSheet.vue'
 
 const props = withDefaults(
@@ -20,6 +18,8 @@ const props = withDefaults(
     txn: Txn | null
     /** When true the slip would be hand-copied (Printerless Mode, ADR-0008). */
     printerless: boolean
+    printerName: string
+    commit: () => Promise<void>
     companyName?: string
     /** Business Day date as YYYY-MM-DD. */
     date?: string
@@ -61,39 +61,7 @@ const copyLabel = computed(() =>
   props.printCustomerCopy ? '2 copies (business + customer)' : '1 copy (business only)'
 )
 
-const emit = defineEmits<{ 'update:open': [value: boolean]; done: [] }>()
-
-const pdf = usePrintToPdf<'quotation'>()
-const { printing, results: pdfResults } = pdf
-/** Set after a failed save: the next Done continues without the PDF. */
-const saveFailed = ref(false)
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) {
-      pdfResults.value = []
-      saveFailed.value = false
-    }
-  }
-)
-
-/** Done = print (ADR-0012): one PDF page per copy. Printerless Mode skips saving. */
-async function onDone(): Promise<void> {
-  if (!props.txn || props.printerless || saveFailed.value) {
-    emit('done')
-    return
-  }
-  const ok = await pdf.saveAll([{ kind: 'quotation', filename: `${props.txn.id}_quotation.pdf` }])
-  if (ok) emit('done')
-  else saveFailed.value = true
-}
-
-const doneLabel = computed(() => {
-  if (props.printerless) return 'Done'
-  if (saveFailed.value) return 'Continue without PDF'
-  return printing.value ? 'Saving…' : 'Print & finish'
-})
+defineEmits<{ 'update:open': [value: boolean] }>()
 </script>
 
 <template>
@@ -132,38 +100,29 @@ const doneLabel = computed(() => {
         />
       </div>
 
-      <p
-        v-for="(r, i) in pdfResults.filter((x) => !x.ok)"
-        :key="i"
-        class="break-all text-sm text-destructive"
-        data-testid="slip-pdf-error"
-      >
-        Could not save PDF: {{ r.ok ? '' : r.error }}
-      </p>
-
       <DialogFooter>
-        <Button :disabled="printing !== null" data-testid="slip-done" @click="onDone">
-          <Printer class="mr-2 size-4" />
-          {{ doneLabel }}
-        </Button>
+        <SalePrintActions
+          v-if="txn"
+          :sale-id="txn.id"
+          :printer-name="printerName"
+          :printerless="printerless"
+          :commit="commit"
+          :credit="false"
+          quotation
+        >
+          <QuotationSheet
+            v-for="n in copyCount"
+            :key="n"
+            :txn="txn"
+            :company-name="companyName"
+            :date="date"
+            :customer-name="customerName"
+            :place="place"
+            :phone="phone"
+            :product-face-names="productFaceNames"
+          />
+        </SalePrintActions>
       </DialogFooter>
     </DialogContent>
   </Dialog>
-
-  <!-- Print layout: mounted only during savePdf; main.css shows only this on paper. -->
-  <Teleport v-if="printing === 'quotation' && txn" to="body">
-    <div class="print-root">
-      <QuotationSheet
-        v-for="n in copyCount"
-        :key="n"
-        :txn="txn"
-        :company-name="companyName"
-        :date="date"
-        :customer-name="customerName"
-        :place="place"
-        :phone="phone"
-        :product-face-names="productFaceNames"
-      />
-    </div>
-  </Teleport>
 </template>

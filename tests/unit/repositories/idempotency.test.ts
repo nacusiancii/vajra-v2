@@ -186,8 +186,12 @@ describe('TransactionRepo & JournalRepo idempotency', () => {
         remarks: null
       }
       const original = txns.createSale({ ...baseSale, clientRequestId: 'sale-create' })
-      const edited1 = txns.editSale(original.id, { ...baseSale, clientRequestId: 'sale-edit-1' })
-      const edited2 = txns.editSale(original.id, { ...baseSale, clientRequestId: 'sale-edit-1' })
+      const edit = { editId: original.id, input: { ...baseSale, clientRequestId: 'sale-edit-1' } }
+      const preview = txns.previewSale(edit)
+      expect(txns.getById(original.id)?.voided).toBe(false)
+      expect(txns.list()).toHaveLength(1)
+      const edited1 = txns.finishSale(edit, preview.id)
+      const edited2 = txns.finishSale(edit, preview.id)
       expect(edited2.id).toBe(edited1.id)
       expect(txns.list()).toHaveLength(2)
 
@@ -288,7 +292,15 @@ describe('TransactionRepo & JournalRepo idempotency', () => {
         clientRequestId: 'draft-finish-1',
         draftId: draft.id
       }
-      const first = txns.createSale(saleInput)
+      const request = { editId: null, input: saleInput }
+      const preview = txns.previewSale(request)
+      expect(drafts.list()).toHaveLength(1)
+      expect(txns.list()).toHaveLength(0)
+      expect(() => txns.finishSale(request, 'wrong-serial')).toThrow(/number changed/)
+      expect(drafts.list()).toHaveLength(1)
+      expect(txns.list()).toHaveLength(0)
+      const first = txns.finishSale(request, preview.id)
+      expect(first.id).toBe(preview.id)
       expect(drafts.list()).toHaveLength(0)
 
       const second = txns.createSale(saleInput)

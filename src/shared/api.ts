@@ -59,6 +59,17 @@ export interface SetDeletePasswordInput {
   newPassword: string
 }
 
+export type PrintJob = 'quotation' | 'front' | 'back' | 'test'
+export interface ShopPrinter {
+  name: string
+  label: string
+}
+
+export interface SaleRequest {
+  input: CreateSaleInput
+  editId: string | null
+}
+
 export interface VajraApi {
   previewMasterFlush(master: Master): Promise<MasterFlushPreview>
   flushMaster(reviewed: MasterFlushPreview): Promise<void>
@@ -103,8 +114,8 @@ export interface VajraApi {
    */
   listDayEntries(): Promise<DayEntry[]>
   getTransaction(id: string): Promise<Txn | null>
-  createSale(input: CreateSaleInput): Promise<Txn>
-  editSale(id: string, input: CreateSaleInput): Promise<Txn>
+  previewSale(request: SaleRequest): Promise<Txn>
+  finishSale(request: SaleRequest, expectedId: string): Promise<Txn>
   /**
    * Reserve the next Credit Sale sequence for a voucher print before finish.
    * Same sequence becomes the Sale's transaction ID (invoice + voucher share it).
@@ -144,7 +155,9 @@ export interface VajraApi {
   /** Write a built `.xlsx` buffer under the export folder (no save dialog). */
   exportEodReport(input: ExportEodReportInput): Promise<EodExportResult>
 
-  // ── Printing (PDF for now — ADR-0012) ──────────────────────
+  // ── Printing (ADR-0012) ───────────────────────────────────
+  listPrinters(): Promise<ShopPrinter[]>
+  printJob(name: string, job: PrintJob): Promise<void>
   /**
    * Save the window's print layout (`.print-root`) as a PDF in the prints folder
    * and open it. `filename` is a basename such as `S1-22112026_quotation.pdf`.
@@ -184,8 +197,8 @@ export const IPC = {
   listTransactions: 'txn:list',
   listDayEntries: 'day:listEntries',
   getTransaction: 'txn:get',
-  createSale: 'txn:createSale',
-  editSale: 'txn:editSale',
+  previewSale: 'txn:previewSale',
+  finishSale: 'txn:finishSale',
   reserveCreditSaleSeq: 'txn:reserveCreditSaleSeq',
   createPurchase: 'txn:createPurchase',
   editPurchase: 'txn:editPurchase',
@@ -213,5 +226,7 @@ export const IPC = {
 
   exportEodReport: 'eod:exportReport',
 
+  listPrinters: 'print:list',
+  printJob: 'print:job',
   savePdf: 'print:savePdf'
 } as const

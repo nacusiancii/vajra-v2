@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
+import PrinterPicker from '@/components/PrinterPicker.vue'
 import NumericField from '@/components/NumericField.vue'
 import {
   useHasDeletePasswordQuery,
@@ -225,9 +226,7 @@ function saveDeletePassword(): void {
 
     <section class="space-y-2">
       <h2 class="font-semibold">Printing</h2>
-      <p class="text-sm text-muted-foreground">
-        Finishing a Sale saves its papers as PDFs in Documents/VajraPrints.
-      </p>
+      <PrinterPicker v-if="!draft.printerless" v-model="draft.printerName" />
       <label class="flex cursor-pointer items-center gap-3 rounded-md border p-3 text-sm">
         <Checkbox
           :model-value="draft.printerless"
@@ -237,7 +236,7 @@ function saveDeletePassword(): void {
         <span>
           <span class="font-medium">Printerless Mode</span>
           <span class="block text-muted-foreground">
-            Show the papers on screen to copy by hand instead of saving PDFs.
+            Show the papers on screen to copy by hand without printing or saving PDFs.
           </span>
         </span>
       </label>

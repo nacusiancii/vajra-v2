@@ -103,7 +103,7 @@ An unfinished Sale or Purchase the cashier has explicitly parked mid-entry so th
 _Avoid_: held cart, parked bill, incomplete transaction, temporary sale.
 
 **Quotation**:
-The paper artifact produced when a Sale finishes — the shopkeeper's own word, printed as the title "QUOTATION" with the shop's **Company Name** (from Settings) directly underneath. A 10 cm × 21 cm upright sheet (ADR-0012). **Two copies by default** (business + customer); the cashier may opt out of the extra copy during the Sale. Carries the **Business Day** date, bilingual **English / Telugu** customer and product names when Telugu translations are set (ADR-0003), **place** and **phone** from Customer Master or walk-in capture, line items, totals (including any Discount), payment captured (cash and UPI on Cash Sales), optional **remarks**, and the Sale's **date-free printed serial** derived from its **transaction ID** (e.g. `S1`, `CS1`, `CS1.1` — without the `-DDMMYYYY` suffix, since the date is already printed on the sheet; PDF filenames retain the full transaction ID — see ADR-0009). Bag lines print as `bags × quintals per bag × Quintal Rate` (e.g. `10 × 0.25 × ₹4,000`); Loose lines as `kg × price/kg`. Reprintable from the cashier UI until the next transaction starts; not reprintable thereafter.
+The paper artifact produced when a Sale finishes — the shopkeeper's own word, printed as the title "QUOTATION" with the shop's **Company Name** (from Settings) directly underneath. The Quotation occupies the left 10 cm of an upright A5 page, leaving 4.8 cm blank on the right (ADR-0012). **Two copies by default** (business + customer); the cashier may opt out of the extra copy during the Sale. Carries the **Business Day** date, bilingual **English / Telugu** customer and product names when Telugu translations are set (ADR-0003), **place** and **phone** from Customer Master or walk-in capture, line items, totals (including any Discount), payment captured (cash and UPI on Cash Sales), optional **remarks**, and the Sale's **date-free printed serial** derived from its **transaction ID** (e.g. `S1`, `CS1`, `CS1.1` — without the `-DDMMYYYY` suffix, since the date is already printed on the sheet; PDF filenames retain the full transaction ID — see ADR-0009). Bag lines print as `bags × quintals per bag × Quintal Rate` (e.g. `10 × 0.25 × ₹4,000`); Loose lines as `kg × price/kg`. Reprintable from the cashier UI until the next transaction starts; not reprintable thereafter.
 _Avoid_: Sale Invoice (former glossary name — code identifiers may still say invoice), Bill, slip, receipt (collides with the Receipt entity).
 
 **Credit Voucher**:
@@ -162,11 +162,14 @@ The non-voided transaction that supersedes a voided one. A chain may grow arbitr
 
 ### Printing
 
+**Print & finish**:
+With Printerless Mode off, Vajra sends the Quotation copies to the printer selected in Settings. On a Credit Sale the Quotation is optional. Vajra then prints the Credit Voucher front and waits for the cashier to turn over the sheet and press **Print back**. If a job fails, **Retry** repeats only that job and **Continue without printing** skips the remaining papers for this Sale. The Sale stays unfinished until the jobs succeed or the cashier continues.
+
 **Printerless Mode**:
-A settings-level toggle that lets Vajra operate without a printer. When on, finishing a Sale (or any other action that would print) commits the transaction without attempting a print and instead displays the would-be Quotation / Credit Voucher details on screen — including the transaction ID — so the cashier can write a manual copy by hand. Distinct from the per-transaction _"printer not responding — continue without slip?"_ prompt that handles a single transient print failure without changing the mode.
+A settings-level toggle for hand-copying. Vajra shows the papers with their serial, skips both printer and PDF output, and records the Sale when the cashier presses **Done**.
 
 **Print to PDF**:
-Until Vajra supports direct printing, "printing" saves PDFs to Documents/VajraPrints when the cashier presses **Print & finish** on the finish screen: the Quotation (one page per copy) and, on a Credit Sale, the Credit Voucher as its own two-page file (front, back). Whether a Credit Sale also prints its Quotation, and how many copies, defaults from Settings and can be changed on the finish screen. Like the End of Day Report, the PDFs are files outside Vajra's owned data (ADR-0012).
+Automatic fallback if no printer is selected or the selected printer is missing before printing starts. Vajra saves the Quotation copies and, on a Credit Sale, the Credit Voucher as a separate two-page file (front, back) in Documents/VajraPrints. A toast explains why. Like the End of Day Report, the PDFs are files outside Vajra's owned data (ADR-0012).
 
 ### Identifiers
 
