@@ -23,7 +23,7 @@ export interface VoucherLine {
  *
  * Front: tear-off stub on the left, perforation, the voucher the customer signs.
  * Back: the chosen products behind the voucher only. The sheet turns over
- * sideways (duplex "flip on short edge"), so the back of the stub is on the
+ * sideways by hand, so the back of the stub is on the
  * right — that strip stays blank and the perforation is drawn there too.
  * The same component is the on-screen preview and the PDF page.
  */
@@ -240,13 +240,23 @@ function formula(line: VoucherLine): string {
 </template>
 
 <style scoped>
-/* Paper size: 21 cm wide × 10 cm tall, landscape (ADR-0012). */
+/* Keep the finished voucher at the top of each landscape A5 page (ADR-0012). */
 .voucher-sheet {
+  position: relative;
   width: 210mm;
   height: 100mm;
   box-sizing: border-box;
   overflow: hidden;
   page: voucher;
+}
+
+/* Solid trim line across both the stub and voucher, above the spare 48 mm. */
+.voucher-sheet::after {
+  content: '';
+  position: absolute;
+  inset-inline: 4mm;
+  bottom: 0;
+  border-bottom: 1px solid black;
 }
 
 /* Stub strip: same width on both sides so the perforations line up. */

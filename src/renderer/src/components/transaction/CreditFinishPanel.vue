@@ -90,7 +90,7 @@ watch(
 )
 
 /**
- * Done = print (ADR-0012: save PDFs). Two jobs: the voucher as one duplex sheet
+ * Done = print (ADR-0012: save PDFs). Two jobs: the voucher as two A5 pages
  * (front, back), then the Quotation copies when ticked — so a Quotation never
  * lands on the voucher's back. Printerless Mode skips saving.
  */

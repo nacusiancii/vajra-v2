@@ -16,7 +16,7 @@ import {
  * bilingual `English / Telugu` for customer and product names when translations
  * exist (English alone when missing — no dangling slash or blank gap), Telugu-
  * first place, Company Name, Mobile No (master & walk-in), the Business Day
- * date (not wall-clock), and 10 cm × 21 cm PDF geometry.
+ * date (not wall-clock), and PDF page sizes.
  */
 
 const CUSTOMER_EN = 'Ravi Kumar'
@@ -192,7 +192,7 @@ test('walk-in cash sale invoice shows walk-in mobile, company name, and bilingua
   assertPdfGeometry(findPrintedPdf(printDir, '_quotation.pdf'), 2, 'upright')
 })
 
-test('credit sale voucher and quotation show bilingual names, company, business date, and 10×21 cm PDFs', async ({
+test('credit sale voucher and quotation show bilingual names, company, business date, and correct PDF page sizes', async ({
   page,
   electronApp
 }) => {
@@ -273,7 +273,7 @@ test('credit sale voucher and quotation show bilingual names, company, business 
   await expect(page.getByTestId('home-page')).toBeVisible()
 
   const printDir = (await electronApp.evaluate(() => process.env.VAJRA_PRINT_DIR)) as string
-  // Voucher: 2 landscape 210 × 100 mm pages; Quotation: 1 upright 100 × 210 mm page (default).
+  // Voucher: 2 landscape A5 pages; Quotation: 1 upright 100 × 210 mm page (default).
   assertPdfGeometry(findPrintedPdf(printDir, '_voucher.pdf'), 2, 'landscape')
   assertPdfGeometry(findPrintedPdf(printDir, '_quotation.pdf'), 1, 'upright')
 })

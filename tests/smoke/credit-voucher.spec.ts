@@ -124,7 +124,7 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   await expect(line).toContainText('2 × 0.5 ×')
   await expect(page.getByTestId('voucher-total')).toContainText('6,000')
 
-  // ADR-0012: Print & finish saves the voucher as one duplex sheet (front + back)
+  // ADR-0012: Print & finish saves the voucher as two A5 pages (front + back)
   // and the Quotation (two copies, from Settings) as its own file.
   // PDF filenames retain the full stored txn.id (with -DDMMYYYY) so files never collide across days.
   await expect(page.getByTestId('credit-finish-done')).toHaveText('Print & finish')

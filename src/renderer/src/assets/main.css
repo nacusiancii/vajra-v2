@@ -7,8 +7,8 @@
 /*
  * Printing (ADR-0012): only `.print-root` reaches the paper / PDF. A component
  * mounts it (teleported to <body>) just for the print call, one child per page.
- * Quotation paper is 10 cm wide × 21 cm tall, upright; the Credit Voucher is the
- * same paper turned landscape (its sheet sets `page: voucher`).
+ * Quotation paper is 10 cm wide × 21 cm tall, upright; the Credit Voucher uses the
+ * top 10 cm of a landscape A5 page (its sheet sets `page: voucher`).
  */
 @page {
   size: 100mm 210mm;
@@ -16,7 +16,7 @@
 }
 
 @page voucher {
-  size: 210mm 100mm;
+  size: 210mm 148mm;
   margin: 0;
 }
 
