@@ -24,6 +24,12 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
 }) => {
   test.setTimeout(60_000)
 
+  // With no printer selected, even a broken discovery service must not block PDF fallback.
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].webContents.getPrintersAsync = async () => {
+      throw new Error('Service down')
+    }
+  })
   // Company Name appears on the voucher front.
   await page.getByRole('link', { name: /Settings/ }).click()
   await page.getByTestId('company-name-input').fill('Sri Venkateswara Traders')
@@ -338,7 +344,9 @@ test('single-sided A5 printing retries only the failed back, then falls back if 
   await page.getByTestId('cart-qty').fill('1')
   await page.getByTestId('sale-finish').click()
   await page.getByTestId('slip-done').click()
-  await expect(page.getByTestId('toast')).toContainText('No printer available. Saved PDF to')
+  await expect(page.getByTestId('toast')).toContainText(
+    'Selected printer is unavailable. Saved PDF to'
+  )
   await page.getByRole('link', { name: /^Transactions/ }).click()
   await expect(page.getByTestId('txn-row')).toHaveCount(2)
 })

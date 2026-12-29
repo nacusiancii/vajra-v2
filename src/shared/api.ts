@@ -59,6 +59,7 @@ export interface SetDeletePasswordInput {
   newPassword: string
 }
 
+export type PrintResult = 'submitted' | 'unavailable'
 export type PrintJob = 'quotation' | 'front' | 'back' | 'test'
 export interface ShopPrinter {
   name: string
@@ -157,7 +158,7 @@ export interface VajraApi {
 
   // ── Printing (ADR-0012) ───────────────────────────────────
   listPrinters(): Promise<ShopPrinter[]>
-  printJob(name: string, job: PrintJob): Promise<void>
+  printJob(name: string, job: PrintJob): Promise<PrintResult>
   /**
    * Save the window's print layout (`.print-root`) as a PDF in the prints folder
    * and open it. `filename` is a basename such as `S1-22112026_quotation.pdf`.

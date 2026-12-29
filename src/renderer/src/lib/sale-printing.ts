@@ -1,5 +1,5 @@
 import { computed, nextTick, ref, type Ref, type ComputedRef } from 'vue'
-import { listPrinters, printJob, savePdf } from '@/queries/operations'
+import { printJob, savePdf } from '@/queries/operations'
 import { showToast } from './toast'
 import { userFacingError } from './utils'
 
@@ -40,22 +40,24 @@ export function useSalePrinting(options: SalePrintingOptions): {
   let folder = ''
   let fallbackReason = ''
 
-  async function prepare(): Promise<void> {
+  function usePdfFallback(): void {
+    fallbackReason = device ? 'Selected printer is unavailable.' : 'No printer selected.'
+    stage.value = 'pdf'
+    queue.length = 0
+    if (options.quotation) queue.push('quotation')
+    if (options.credit) queue.push('voucher')
+  }
+
+  function prepare(): void {
     if (options.printerless) {
       stage.value = 'commit'
       return
     }
     device = options.printerName
-    const printers = await listPrinters()
+    if (!device) return usePdfFallback()
+    stage.value = 'print'
     if (options.quotation) queue.push('quotation')
-    if (device && printers.some((p) => p.name === device)) {
-      stage.value = 'print'
-      if (options.credit) queue.push('front', 'back')
-    } else {
-      fallbackReason = device || !printers.length ? 'No printer available.' : 'No printer selected.'
-      stage.value = 'pdf'
-      if (options.credit) queue.push('voucher')
-    }
+    if (options.credit) queue.push('front', 'back')
   }
 
   async function run(skip = false): Promise<void> {
@@ -67,9 +69,8 @@ export function useSalePrinting(options: SalePrintingOptions): {
         queue.length = 0
         stage.value = 'commit'
       }
-      if (stage.value === 'ready') {
-        await prepare()
-      }
+      let firstJob = stage.value === 'ready'
+      if (firstJob) prepare()
       if (stage.value === 'flip') stage.value = 'print'
       while (queue.length) {
         const paper = queue[0]
@@ -83,7 +84,15 @@ export function useSalePrinting(options: SalePrintingOptions): {
           folder = result.path.split(/[/\\]/).slice(-2, -1)[0] ?? ''
         } else {
           if (paper === 'voucher') throw new Error('A voucher must be printed one side at a time.')
-          await printJob(device, paper)
+          const result = await printJob(device, paper)
+          // A missing printer is safe to replace with PDFs only before any
+          // submission. Never switch output on a retry or between sides.
+          if (result === 'unavailable') {
+            if (!firstJob) throw new Error('Selected printer is unavailable.')
+            usePdfFallback()
+            continue
+          }
+          firstJob = false
         }
         queue.shift()
         if (paper === 'front') {
@@ -97,7 +106,8 @@ export function useSalePrinting(options: SalePrintingOptions): {
       if (pdfCount) {
         showToast(
           `${fallbackReason} Saved ${pdfCount === 1 ? 'PDF' : '2 PDFs'} to ${folder}.`,
-          'error'
+          'error',
+          10_000
         )
       }
     } catch (err) {
@@ -107,9 +117,7 @@ export function useSalePrinting(options: SalePrintingOptions): {
           ? 'Could not finish Sale'
           : stage.value === 'pdf'
             ? 'Could not save PDF'
-            : stage.value === 'ready'
-              ? 'Could not check printers'
-              : `Could not print ${labels[queue[0]]}`
+            : `Could not print ${labels[queue[0]]}`
       error.value = `${prefix}: ${reason}`
     } finally {
       printing.value = null

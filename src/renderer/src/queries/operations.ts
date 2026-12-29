@@ -11,6 +11,7 @@ import type { AppSettings } from '@domain/settings'
 import type {
   EodExportResult,
   PrintJob,
+  PrintResult,
   SavePdfResult,
   ShopPrinter,
   SetDeletePasswordInput
@@ -175,7 +176,7 @@ export function listPrinters(): Promise<ShopPrinter[]> {
   return window.api.listPrinters()
 }
 
-export function printJob(name: string, job: PrintJob): Promise<void> {
+export function printJob(name: string, job: PrintJob): Promise<PrintResult> {
   return window.api.printJob(name, job)
 }
 

@@ -32,8 +32,13 @@ async function testPage(): Promise<void> {
   error.value = ''
   try {
     await nextTick()
+    // Hidden print-only text does not trigger unicode-range font downloads on screen.
+    await document.fonts.load('400 16px "Noto Sans Telugu"', 'చేవుత్తరము')
     await document.fonts.ready
-    await printJob(name.value, 'test')
+    if ((await printJob(name.value, 'test')) === 'unavailable') {
+      error.value = 'Printer unavailable. Refresh the list and choose a printer.'
+      return
+    }
     showToast('Test page sent to printer.')
   } catch (err) {
     error.value = userFacingError(err, 'Could not print test page.')
@@ -56,7 +61,9 @@ onMounted(refresh)
         @change="error = ''"
       >
         <option value="">{{ loading ? 'Checking printers…' : 'Select a printer' }}</option>
-        <option v-if="name && !available" :value="name">{{ name }} (unavailable)</option>
+        <option v-if="!loading && name && !available" :value="name">
+          {{ name }} (unavailable)
+        </option>
         <option v-for="printer in printers" :key="printer.name" :value="printer.name">
           {{ printer.label }}
         </option>

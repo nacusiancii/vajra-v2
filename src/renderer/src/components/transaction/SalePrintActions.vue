@@ -17,7 +17,7 @@ function proceed(event: MouseEvent): void {
 <template>
   <div class="flex flex-wrap items-center justify-end gap-2">
     <p v-if="stage === 'flip'" role="status" class="text-sm">
-      Turn over the Credit Voucher and reinsert it into the printer.
+      Turn over the Credit Voucher sideways. Keep the same edge at the top and reinsert it.
     </p>
     <p
       v-if="error"

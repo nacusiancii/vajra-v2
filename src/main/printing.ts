@@ -1,15 +1,24 @@
 import type { WebContents } from 'electron'
-import type { PrintJob, ShopPrinter } from '../shared/api'
+import type { PrintJob, PrintResult, ShopPrinter } from '../shared/api'
 
 export async function listPrinters(contents: WebContents): Promise<ShopPrinter[]> {
-  const printers = await contents.getPrintersAsync()
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const discovery = contents.getPrintersAsync()
+  const stalled = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => reject(new Error('Printer discovery timed out.')), 10_000)
+  })
+  const printers = await Promise.race([discovery, stalled]).finally(() => clearTimeout(timeout))
   return printers.map(({ name, displayName }) => ({ name, label: displayName || name }))
 }
 
 /** One submission to the selected printer. Never silently switch to the OS default. */
-export async function printJob(contents: WebContents, name: string, job: PrintJob): Promise<void> {
+export async function printJob(
+  contents: WebContents,
+  name: string,
+  job: PrintJob
+): Promise<PrintResult> {
   if (!name || !(await listPrinters(contents)).some((p) => p.name === name)) {
-    throw new Error('Selected printer is unavailable.')
+    return 'unavailable'
   }
   if (!['quotation', 'front', 'back', 'test'].includes(job)) throw new Error('Invalid print job')
   await new Promise<void>((resolve, reject) => {
@@ -42,4 +51,5 @@ export async function printJob(contents: WebContents, name: string, job: PrintJo
       reject(error)
     }
   })
+  return 'submitted'
 }
