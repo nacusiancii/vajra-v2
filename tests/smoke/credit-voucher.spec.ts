@@ -336,7 +336,14 @@ test('single-sided A5 printing retries only the failed back, then falls back if 
     { ...a5, side: 'voucher-back', landscape: true }
   ])
   await electronApp.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].webContents.getPrintersAsync = async () => []
+    let firstCheck = true
+    BrowserWindow.getAllWindows()[0].webContents.getPrintersAsync = async () => {
+      if (firstCheck) {
+        firstCheck = false
+        throw new Error('Discovery failed')
+      }
+      return []
+    }
   })
   await page.getByTestId('open-cash-sale').click()
   await pickCartProduct(page, 'Toor Dal')
@@ -344,6 +351,8 @@ test('single-sided A5 printing retries only the failed back, then falls back if 
   await page.getByTestId('cart-qty').fill('1')
   await page.getByTestId('sale-finish').click()
   await page.getByTestId('slip-done').click()
+  await expect(page.getByRole('alert')).toContainText('Discovery failed')
+  await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.getByTestId('toast')).toContainText(
     'Selected printer is unavailable. Saved PDF to'
   )

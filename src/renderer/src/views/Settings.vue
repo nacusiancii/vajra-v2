@@ -28,6 +28,7 @@ const draft = ref<AppSettings | null>(null)
 /** New bag size typed in kg (cashier unit). */
 const newBagSizeKg = ref<number | null>(null)
 const saved = ref(false)
+const testingPrinter = ref(false)
 
 const currentDeletePassword = ref('')
 const newDeletePassword = ref('')
@@ -226,10 +227,15 @@ function saveDeletePassword(): void {
 
     <section class="space-y-2">
       <h2 class="font-semibold">Printing</h2>
-      <PrinterPicker v-if="!draft.printerless" v-model="draft.printerName" />
+      <PrinterPicker
+        v-if="!draft.printerless"
+        v-model="draft.printerName"
+        v-model:testing="testingPrinter"
+      />
       <label class="flex cursor-pointer items-center gap-3 rounded-md border p-3 text-sm">
         <Checkbox
           :model-value="draft.printerless"
+          :disabled="testingPrinter"
           data-testid="printerless-toggle"
           @update:model-value="draft.printerless = $event === true"
         />

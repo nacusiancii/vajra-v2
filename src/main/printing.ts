@@ -17,8 +17,12 @@ export async function printJob(
   name: string,
   job: PrintJob
 ): Promise<PrintResult> {
-  if (!name || !(await listPrinters(contents)).some((p) => p.name === name)) {
-    return 'unavailable'
+  if (!name) return 'unavailable'
+  try {
+    if (!(await listPrinters(contents)).some((p) => p.name === name)) return 'unavailable'
+  } catch (error) {
+    // Discovery failures are known to precede submission. A driver failure is ambiguous.
+    return { discoveryError: error instanceof Error ? error.message : 'Could not check printers.' }
   }
   if (!['quotation', 'front', 'back', 'test'].includes(job)) throw new Error('Invalid print job')
   await new Promise<void>((resolve, reject) => {

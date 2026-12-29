@@ -36,6 +36,7 @@ export function useSalePrinting(options: SalePrintingOptions): {
   const stage = ref<Stage>('ready')
   const queue: Paper[] = []
   let device = ''
+  let canFallback = true
   let pdfCount = 0
   let folder = ''
   let fallbackReason = ''
@@ -69,13 +70,16 @@ export function useSalePrinting(options: SalePrintingOptions): {
         queue.length = 0
         stage.value = 'commit'
       }
-      let firstJob = stage.value === 'ready'
-      if (firstJob) prepare()
+      if (stage.value === 'ready') prepare()
       if (stage.value === 'flip') stage.value = 'print'
       while (queue.length) {
         const paper = queue[0]
         printing.value = paper
         await nextTick()
+        // The back can be collapsed. Its medium Telugu product names are then print-only.
+        if (paper === 'back' || paper === 'voucher') {
+          await document.fonts.load('500 16px "Noto Sans Telugu"', 'చేవుత్తరము')
+        }
         await document.fonts.ready
         if (stage.value === 'pdf') {
           const result = await savePdf(`${options.saleId}_${paper}.pdf`)
@@ -84,15 +88,20 @@ export function useSalePrinting(options: SalePrintingOptions): {
           folder = result.path.split(/[/\\]/).slice(-2, -1)[0] ?? ''
         } else {
           if (paper === 'voucher') throw new Error('A voucher must be printed one side at a time.')
+          // Only a confirmed pre-submission failure can preserve PDF fallback.
+          // IPC errors and driver timeouts may have already produced paper.
+          const beforeFirstSubmission = canFallback
+          canFallback = false
           const result = await printJob(device, paper)
-          // A missing printer is safe to replace with PDFs only before any
-          // submission. Never switch output on a retry or between sides.
+          if (typeof result === 'object') {
+            canFallback = beforeFirstSubmission
+            throw new Error(result.discoveryError)
+          }
           if (result === 'unavailable') {
-            if (!firstJob) throw new Error('Selected printer is unavailable.')
+            if (!beforeFirstSubmission) throw new Error('Selected printer is unavailable.')
             usePdfFallback()
             continue
           }
-          firstJob = false
         }
         queue.shift()
         if (paper === 'front') {

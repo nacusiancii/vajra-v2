@@ -59,7 +59,7 @@ export interface SetDeletePasswordInput {
   newPassword: string
 }
 
-export type PrintResult = 'submitted' | 'unavailable'
+export type PrintResult = 'submitted' | 'unavailable' | { discoveryError: string }
 export type PrintJob = 'quotation' | 'front' | 'back' | 'test'
 export interface ShopPrinter {
   name: string
