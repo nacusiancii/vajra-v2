@@ -16,7 +16,7 @@ import {
  * bilingual `English / Telugu` for customer and product names when translations
  * exist (English alone when missing — no dangling slash or blank gap), Telugu-
  * first place, Company Name, Mobile No (master & walk-in), the Business Day
- * date (not wall-clock), and 10 cm × 21 cm PDF geometry.
+ * date (not wall-clock), and PDF page sizes.
  */
 
 const CUSTOMER_EN = 'Ravi Kumar'
@@ -67,7 +67,7 @@ async function setEmptyBusinessDayDate(page: Page, isoDate: string): Promise<voi
   await goHome(page)
 }
 
-test('cash sale invoice shows bilingual customer and product names, mobile, company, business date, and 10×21 cm PDF', async ({
+test('cash sale invoice shows bilingual customer and product names, mobile, company, business date, and portrait A5 PDF', async ({
   page,
   electronApp
 }) => {
@@ -124,7 +124,7 @@ test('cash sale invoice shows bilingual customer and product names, mobile, comp
   await expect(page.getByTestId('slip-line-product')).toContainText(PRODUCT_BILINGUAL)
   await expect(page.getByTestId('slip-place')).not.toHaveText(PLACE_EN)
 
-  // ADR-0012: Print & finish saves one 10 × 21 cm upright page per copy (two by default).
+  // ADR-0012: Print & finish saves one portrait A5 page per copy (two by default).
   // Printed serial is date-free (`S1`); saved PDF filename retains stored txn.id (`S1-DDMMYYYY_quotation.pdf`).
   await expect(page.getByTestId('sale-number')).toHaveText('S1')
   const printedSerial = await page.getByTestId('sale-number').innerText()
@@ -162,7 +162,7 @@ test('walk-in cash sale invoice shows walk-in mobile, company name, and bilingua
   await page.getByTestId('sale-walkin-place').fill('Tenali')
   await page.getByTestId('sale-walkin-phone').fill('9988776655')
 
-  // Fill 10 bilingual lines to confirm 10 × 21 cm upright PDF stays 1 page per copy (2 total).
+  // Fill 10 bilingual lines to confirm portrait A5 PDF stays 1 page per copy (2 total).
   for (let i = 0; i < 10; i++) {
     if (i > 0) await page.getByTestId('cart-add-line').click()
     const row = page.getByTestId('cart-line').nth(i)
@@ -192,7 +192,7 @@ test('walk-in cash sale invoice shows walk-in mobile, company name, and bilingua
   assertPdfGeometry(findPrintedPdf(printDir, '_quotation.pdf'), 2, 'upright')
 })
 
-test('credit sale voucher and quotation show bilingual names, company, business date, and 10×21 cm PDFs', async ({
+test('credit sale voucher and quotation show bilingual names, company, business date, and correct PDF page sizes', async ({
   page,
   electronApp
 }) => {
@@ -273,7 +273,7 @@ test('credit sale voucher and quotation show bilingual names, company, business 
   await expect(page.getByTestId('home-page')).toBeVisible()
 
   const printDir = (await electronApp.evaluate(() => process.env.VAJRA_PRINT_DIR)) as string
-  // Voucher: 2 landscape 210 × 100 mm pages; Quotation: 1 upright 100 × 210 mm page (default).
+  // Voucher: 2 landscape A5 pages; Quotation: 1 portrait A5 page (default).
   assertPdfGeometry(findPrintedPdf(printDir, '_voucher.pdf'), 2, 'landscape')
   assertPdfGeometry(findPrintedPdf(printDir, '_quotation.pdf'), 1, 'upright')
 })

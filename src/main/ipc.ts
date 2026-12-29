@@ -1,5 +1,6 @@
 import { reviewMaster, type MasterFile } from '../shared/master-import'
 import { ipcMain } from 'electron'
+import { listPrinters, printJob } from './printing'
 import { savePdf } from './print-pdf'
 import { mergeDayList } from '../domain/journal'
 import { IPC, type ExportEodReportInput } from '../shared/api'
@@ -92,8 +93,10 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.listTransactions, () => transactions.list())
   ipcMain.handle(IPC.listDayEntries, () => mergeDayList(transactions.list(), journals.list()))
   ipcMain.handle(IPC.getTransaction, (_e, id) => transactions.getById(id) ?? null)
-  ipcMain.handle(IPC.createSale, (_e, input) => transactions.createSale(input))
-  ipcMain.handle(IPC.editSale, (_e, id, input) => transactions.editSale(id, input))
+  ipcMain.handle(IPC.previewSale, (_e, request) => transactions.previewSale(request))
+  ipcMain.handle(IPC.finishSale, (_e, request, expectedId) =>
+    transactions.finishSale(request, expectedId)
+  )
   ipcMain.handle(IPC.reserveCreditSaleSeq, () => transactions.reserveCreditSaleSeq())
   ipcMain.handle(IPC.createPurchase, (_e, input) => transactions.createPurchase(input))
   ipcMain.handle(IPC.editPurchase, (_e, id, input) => transactions.editPurchase(id, input))
@@ -142,7 +145,9 @@ export function registerIpcHandlers(): void {
     return writeEodReportFile(new Uint8Array(data), filename)
   })
 
-  // ── Printing: PDF of the sender window's print layout (ADR-0012) ──
+  // Printing the sender window's print layout (ADR-0012).
+  ipcMain.handle(IPC.listPrinters, (e) => listPrinters(e.sender))
+  ipcMain.handle(IPC.printJob, (e, name, job) => printJob(e.sender, name, job))
   ipcMain.handle(IPC.savePdf, (e, filename: string) => savePdf(e.sender, filename))
 }
 

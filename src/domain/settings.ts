@@ -30,10 +30,12 @@ export interface LoadingChargeRules {
 export interface AppSettings {
   /**
    * Printerless Mode (ADR-0008): finishing a Sale shows the would-be papers on screen
-   * for hand-copying instead of printing (today: saving PDFs, ADR-0012). Off by default.
+   * for hand-copying instead of printing. Off by default.
    * Renamed from `printerlessMode`, which the old lock forced on in every saved row.
    */
   printerless: boolean
+  /** System device name chosen by the shop. Empty until configured. */
+  printerName: string
   /** Credit Sale finish panel default: print the Quotation alongside the voucher. */
   creditPrintQuotation: boolean
   /** Credit Sale finish panel default: two Quotation copies (business + customer). */
@@ -69,6 +71,7 @@ export const DEFAULT_LOADING_CHARGE: LoadingChargeRules = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   printerless: false,
+  printerName: '',
   creditPrintQuotation: true,
   creditQuotationTwoCopies: false,
   companyName: '',

@@ -1,9 +1,9 @@
 /**
- * Print to PDF (ADR-0012). Until the shop has its printer, "print" means: render
+ * Print to PDF (ADR-0012). When no printer is available, render
  * the window's print layout to a PDF, save it, and open it in the default viewer
  * so the shopkeeper can print or share it from there.
  *
- * Page size comes from the CSS `@page` rule (10 cm × 21 cm upright), so the
+ * Page sizes come from the CSS `@page` rules for each document, so the
  * renderer owns the layout and this file only moves bytes.
  *
  * Folder: VajraPrints in the user's Documents folder (app.getPath('documents'),

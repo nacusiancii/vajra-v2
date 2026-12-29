@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Printer } from '@lucide/vue'
+import SalePrintActions from './SalePrintActions.vue'
 import {
   Dialog,
   DialogContent,
@@ -8,11 +8,9 @@ import {
   DialogTitle,
   DialogFooter
 } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import { printedTxnSerial, type Txn } from '@domain/transaction'
-import { usePrintToPdf } from '@/lib/print-to-pdf'
 import CreditVoucherPreview, { type VoucherLine } from './CreditVoucherPreview.vue'
 import CreditVoucherSheet from './CreditVoucherSheet.vue'
 import QuotationSheet from './QuotationSheet.vue'
@@ -23,6 +21,8 @@ const props = withDefaults(
     txn: Txn | null
     /** When true the slip would be hand-copied (Printerless Mode, ADR-0008). */
     printerless: boolean
+    printerName: string
+    commit: () => Promise<void>
     companyName: string
     /** Business Day date as YYYY-MM-DD (voucher face). */
     date: string
@@ -68,45 +68,18 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
   'update:printInvoice': [value: boolean]
   'update:printTwoCopies': [value: boolean]
-  done: []
 }>()
 
 const showVoucherBack = ref(false)
 
-const pdf = usePrintToPdf<'voucher' | 'quotation'>()
-const { printing, results: pdfResults } = pdf
-/** Set after a failed save: the next Done continues without the PDFs. */
-const saveFailed = ref(false)
-
+const started = ref(false)
 watch(
   () => props.open,
-  (open) => {
-    if (open) {
-      showVoucherBack.value = false
-      pdfResults.value = []
-      saveFailed.value = false
-    }
+  () => {
+    showVoucherBack.value = false
+    started.value = false
   }
 )
-
-/**
- * Done = print (ADR-0012: save PDFs). Two jobs: the voucher as one duplex sheet
- * (front, back), then the Quotation copies when ticked — so a Quotation never
- * lands on the voucher's back. Printerless Mode skips saving.
- */
-async function onDone(): Promise<void> {
-  const t = props.txn
-  if (!t || props.printerless || saveFailed.value) {
-    emit('done')
-    return
-  }
-  const jobs: { kind: 'voucher' | 'quotation'; filename: string }[] = [
-    { kind: 'voucher', filename: `${t.id}_voucher.pdf` }
-  ]
-  if (props.printInvoice) jobs.push({ kind: 'quotation', filename: `${t.id}_quotation.pdf` })
-  if (await pdf.saveAll(jobs)) emit('done')
-  else saveFailed.value = true
-}
 
 const quotationCopies = computed(() => (props.printTwoCopies ? 2 : 1))
 const printedId = computed(() => (props.txn ? printedTxnSerial(props.txn) : null))
@@ -117,17 +90,11 @@ const printSummary = computed(() => {
   return `Prints: voucher + Quotation (${props.printTwoCopies ? '2 copies' : '1 copy'})`
 })
 
-const doneLabel = computed(() => {
-  if (props.printerless) return 'Done'
-  if (saveFailed.value) return 'Continue without PDF'
-  return printing.value ? 'Saving…' : 'Print & finish'
-})
-
 function lineProductName(productId: number, englishName: string): string {
   return props.productFaceNames[productId] || englishName
 }
 
-/** Voucher lines from the finished Sale (same cart as the invoice). */
+/** Voucher lines from the Sale preview (same cart as the invoice). */
 const voucherLines = computed<VoucherLine[]>(() => {
   const t = props.txn
   if (!t) return []
@@ -199,19 +166,10 @@ function setPrintTwoCopies(v: boolean | 'indeterminate'): void {
         />
       </div>
 
-      <p
-        v-for="(r, i) in pdfResults.filter((x) => !x.ok)"
-        :key="i"
-        class="mt-3 break-all text-sm text-destructive"
-        data-testid="credit-finish-pdf-error"
-      >
-        Could not save PDF: {{ r.ok ? '' : r.error }}
-      </p>
-
       <DialogFooter class="mt-4 shrink-0 items-center gap-3 sm:justify-between">
         <!-- Print queue: the voucher always prints; the Quotation is the cashier's choice. -->
         <div
-          v-if="!printerless"
+          v-if="!printerless && !started"
           class="flex flex-wrap items-center gap-x-5 gap-y-2"
           data-testid="credit-finish-print-queue"
         >
@@ -240,50 +198,52 @@ function setPrintTwoCopies(v: boolean | 'indeterminate'): void {
           </span>
         </div>
         <span v-else />
-        <Button :disabled="printing !== null" data-testid="credit-finish-done" @click="onDone">
-          <Printer class="mr-2 size-4" />
-          {{ doneLabel }}
-        </Button>
+        <SalePrintActions
+          v-if="txn"
+          :sale-id="txn.id"
+          :printer-name="printerName"
+          :printerless="printerless"
+          :commit="commit"
+          credit
+          :quotation="printInvoice"
+          @started="started = true"
+          v-slot="{ paper }"
+        >
+          <template v-if="paper === 'quotation'">
+            <QuotationSheet
+              v-for="n in quotationCopies"
+              :key="n"
+              :txn="txn"
+              :company-name="companyName"
+              :date="date"
+              :customer-name="customerName"
+              :place="place"
+              :phone="phone"
+              :product-face-names="productFaceNames"
+            />
+          </template>
+          <template v-else>
+            <CreditVoucherSheet
+              v-for="side in paper === 'voucher' ? (['front', 'back'] as const) : [paper]"
+              :key="side"
+              :side="side"
+              :transaction-id="printedId"
+              :company-name="companyName"
+              :date="date"
+              :customer-name="customerName"
+              :place="place"
+              :phone="phone"
+              :lines="voucherLines"
+              :loading-charges="txn.loadingCharges"
+              :additional-charges="txn.additionalCharges"
+              :discount-amount="txn.discountAmount"
+              :total="txn.total"
+              :upi-id="upiId"
+              :interest-paise-per100="interestPaisePer100"
+            />
+          </template>
+        </SalePrintActions>
       </DialogFooter>
     </DialogContent>
   </Dialog>
-
-  <!-- Print layouts: mounted one job at a time; main.css shows only this on paper. -->
-  <Teleport v-if="printing === 'voucher' && txn" to="body">
-    <div class="print-root">
-      <CreditVoucherSheet
-        v-for="side in ['front', 'back'] as const"
-        :key="side"
-        :side="side"
-        :transaction-id="printedId"
-        :company-name="companyName"
-        :date="date"
-        :customer-name="customerName"
-        :place="place"
-        :phone="phone"
-        :lines="voucherLines"
-        :loading-charges="txn.loadingCharges"
-        :additional-charges="txn.additionalCharges"
-        :discount-amount="txn.discountAmount"
-        :total="txn.total"
-        :upi-id="upiId"
-        :interest-paise-per100="interestPaisePer100"
-      />
-    </div>
-  </Teleport>
-  <Teleport v-if="printing === 'quotation' && txn" to="body">
-    <div class="print-root">
-      <QuotationSheet
-        v-for="n in quotationCopies"
-        :key="n"
-        :txn="txn"
-        :company-name="companyName"
-        :date="date"
-        :customer-name="customerName"
-        :place="place"
-        :phone="phone"
-        :product-face-names="productFaceNames"
-      />
-    </div>
-  </Teleport>
 </template>

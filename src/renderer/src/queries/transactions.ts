@@ -8,12 +8,11 @@ import {
 import type {
   CreateMoneyTxnInput,
   CreatePurchaseInput,
-  CreateSaleInput,
   CreateStockTransferInput,
   Txn
 } from '@domain/transaction'
 import type { Draft, DraftType, SavePurchaseDraftInput, SaveSaleDraftInput } from '@domain/draft'
-import type { MoneyTxnType } from '@shared/api'
+import type { MoneyTxnType, SaleRequest } from '@shared/api'
 
 const KEYS = {
   transactions: ['transactions'] as const,
@@ -46,28 +45,20 @@ function invalidateAll(qc: ReturnType<typeof useQueryClient>): void {
   void qc.invalidateQueries({ queryKey: KEYS.dayEntries })
 }
 
-export function useCreateSale(): UseMutationReturnType<Txn, Error, CreateSaleInput, unknown> {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: CreateSaleInput) => window.api.createSale(input),
-    onSuccess: (_data, variables) => {
-      invalidateAll(qc)
-      if (variables.draftId != null) invalidateDrafts(qc)
-    }
-  })
+export function previewSale(request: SaleRequest): Promise<Txn> {
+  return window.api.previewSale(request)
 }
 
-export function useEditSale(): UseMutationReturnType<
-  Txn,
-  Error,
-  { id: string; input: CreateSaleInput },
-  unknown
-> {
+type FinishSale = { request: SaleRequest; expectedId: string }
+
+export function useFinishSale(): UseMutationReturnType<Txn, Error, FinishSale, unknown> {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: CreateSaleInput }) =>
-      window.api.editSale(id, input),
-    onSuccess: () => invalidateAll(qc)
+    mutationFn: ({ request, expectedId }: FinishSale) => window.api.finishSale(request, expectedId),
+    onSuccess: (_data, { request }) => {
+      invalidateAll(qc)
+      if (request.input.draftId != null) invalidateDrafts(qc)
+    }
   })
 }
 

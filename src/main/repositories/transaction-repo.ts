@@ -1,3 +1,4 @@
+import type { SaleRequest } from '../../shared/api'
 import type { Database } from 'better-sqlite3'
 import {
   formatTxnId,
@@ -134,6 +135,33 @@ export class TransactionRepo {
   }
 
   // ── Creates ──────────────────────────────────────────────────────────────────
+
+  private writeSale({ editId, input }: SaleRequest): Txn {
+    return editId === null ? this.createSale(input) : this.editSale(editId, input)
+  }
+
+  /**
+   * Run the actual Sale/Edit path inside a savepoint, then roll back all effects
+   * (including Draft consumption and Edit voiding) before waiting on paper.
+   * No database transaction stays open across the manual sheet flip.
+   */
+  previewSale(request: SaleRequest): Txn {
+    this.db.exec('SAVEPOINT sale_preview')
+    try {
+      return this.writeSale(request)
+    } finally {
+      this.db.exec('ROLLBACK TO sale_preview; RELEASE sale_preview')
+    }
+  }
+
+  /** The single counter is locked during printing. Never record a different serial. */
+  finishSale(request: SaleRequest, expectedId: string): Txn {
+    return this.db.transaction(() => {
+      const txn = this.writeSale(request)
+      if (txn.id !== expectedId) throw new Error('Sale number changed. Check the printed papers.')
+      return txn
+    })()
+  }
 
   createSale(input: CreateSaleInput, inherit?: { seq: number; rev: number }): Txn {
     const parsed = SaleWriteSchema.parse(input)

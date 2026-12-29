@@ -24,6 +24,12 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
 }) => {
   test.setTimeout(60_000)
 
+  // With no printer selected, even a broken discovery service must not block PDF fallback.
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].webContents.getPrintersAsync = async () => {
+      throw new Error('Service down')
+    }
+  })
   // Company Name appears on the voucher front.
   await page.getByRole('link', { name: /Settings/ }).click()
   await page.getByTestId('company-name-input').fill('Sri Venkateswara Traders')
@@ -70,7 +76,7 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   await expect(page.getByTestId('credit-voucher-controls')).toHaveCount(0)
   await expect(page.getByTestId('print-voucher')).toHaveCount(0)
 
-  // Finish commits immediately and opens the finish panel.
+  // Finish opens the preview before the Sale is recorded.
   await page.getByTestId('sale-finish').click()
   await expect(page.getByTestId('credit-finish-panel')).toBeVisible()
 
@@ -124,7 +130,7 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   await expect(line).toContainText('2 × 0.5 ×')
   await expect(page.getByTestId('voucher-total')).toContainText('6,000')
 
-  // ADR-0012: Print & finish saves the voucher as one duplex sheet (front + back)
+  // ADR-0012: Print & finish saves the voucher as two A5 pages (front + back)
   // and the Quotation (two copies, from Settings) as its own file.
   // PDF filenames retain the full stored txn.id (with -DDMMYYYY) so files never collide across days.
   await expect(page.getByTestId('credit-finish-done')).toHaveText('Print & finish')
@@ -191,8 +197,8 @@ test('a failed PDF save lets the cashier continue without it', async ({ page, el
 
   await page.getByTestId('slip-done').click()
   await expect(page.getByTestId('slip-pdf-error')).toContainText('Could not save PDF')
-  await expect(page.getByTestId('slip-done')).toHaveText('Continue without PDF')
-  await page.getByTestId('slip-done').click()
+  await expect(page.getByTestId('slip-done')).toHaveText('Retry')
+  await page.getByRole('button', { name: 'Continue without PDF' }).click()
   await expect(page.getByTestId('home-page')).toBeVisible()
 })
 
@@ -260,5 +266,96 @@ test('double-clicking Finish, Escape on finish dialog, and offline events never 
     .getByTestId('management-links')
     .getByRole('link', { name: /^Transactions/ })
     .click()
+  await expect(page.getByTestId('txn-row')).toHaveCount(2)
+})
+
+test('single-sided A5 printing retries only the failed back, then falls back if the printer disappears', async ({
+  page,
+  electronApp
+}) => {
+  test.setTimeout(60000)
+  // Replace the OS printer boundary only. A test must never send paper to a real shop.
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.getPrintersAsync = async () => [
+      { name: 'shop_a5', displayName: 'Counter printer', description: '', options: {} }
+    ]
+    let attempts = 0
+    contents.print = (options, callback) => {
+      if (!options || !callback) throw new Error('Missing print settings or callback')
+      void contents
+        .executeJavaScript(
+          `document.querySelector('.print-root > *').dataset.testid || 'quotation'`
+        )
+        .then(
+          (side) => {
+            const log = JSON.parse(process.env.VAJRA_TEST_JOBS || '[]')
+            log.push({
+              side,
+              name: options.deviceName,
+              page: options.pageSize,
+              landscape: options.landscape,
+              silent: options.silent,
+              duplex: options.duplexMode
+            })
+            process.env.VAJRA_TEST_JOBS = JSON.stringify(log)
+            if (side === 'voucher-back' && attempts++ === 0) callback(false, 'Paper jam')
+            else callback(true, '')
+          },
+          () => callback(false, 'No printable sheet')
+        )
+    }
+  })
+  await page.getByRole('link', { name: /Settings/ }).click()
+  await page.getByLabel('Printer', { exact: true }).selectOption({ label: 'Counter printer' })
+  await page.getByTestId('settings-save').click()
+  await expect(page.getByTestId('settings-saved')).toBeVisible()
+  await goHome(page)
+  await seedProduct(page, { name: 'Toor Dal' })
+  await seedCustomer(page, { name: 'Ravi Kumar', place: 'Guntur', phone: '9876543210' })
+  await page.getByTestId('open-credit-sale').click()
+  await page.getByPlaceholder(/Type a customer name/).fill('Ravi')
+  await page.getByRole('option', { name: /Ravi Kumar/ }).click()
+  await pickCartProduct(page, 'Toor Dal')
+  await page.getByTestId('cart-rate').fill('6000')
+  await page.getByTestId('cart-qty').fill('2')
+  await page.getByTestId('sale-finish').click()
+  await page.getByTestId('credit-finish-done').click()
+  await expect(page.getByText(/Turn over the Credit Voucher/)).toBeVisible()
+  await page.getByRole('button', { name: 'Print back' }).click()
+  await expect(page.getByRole('alert')).toContainText('Paper jam')
+  await expect(page.getByRole('button', { name: 'Continue without printing' })).toBeVisible()
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByTestId('home-page')).toBeVisible()
+  const jobs = await electronApp.evaluate(() => JSON.parse(process.env.VAJRA_TEST_JOBS!))
+  const a5 = { name: 'shop_a5', page: 'A5', silent: true, duplex: 'simplex' }
+  expect(jobs).toEqual([
+    { ...a5, side: 'quotation', landscape: false },
+    { ...a5, side: 'voucher-front', landscape: true },
+    { ...a5, side: 'voucher-back', landscape: true },
+    { ...a5, side: 'voucher-back', landscape: true }
+  ])
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    let firstCheck = true
+    BrowserWindow.getAllWindows()[0].webContents.getPrintersAsync = async () => {
+      if (firstCheck) {
+        firstCheck = false
+        throw new Error('Discovery failed')
+      }
+      return []
+    }
+  })
+  await page.getByTestId('open-cash-sale').click()
+  await pickCartProduct(page, 'Toor Dal')
+  await page.getByTestId('cart-rate').fill('6000')
+  await page.getByTestId('cart-qty').fill('1')
+  await page.getByTestId('sale-finish').click()
+  await page.getByTestId('slip-done').click()
+  await expect(page.getByRole('alert')).toContainText('Discovery failed')
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByTestId('toast')).toContainText(
+    'Selected printer is unavailable. Saved PDF to'
+  )
+  await page.getByRole('link', { name: /^Transactions/ }).click()
   await expect(page.getByTestId('txn-row')).toHaveCount(2)
 })

@@ -124,7 +124,7 @@ export function findPrintedPdf(
 }
 
 /**
- * Assert exact page count and 10 cm × 21 cm MediaBox dimensions (in pt) on every
+ * Assert exact page count and expected MediaBox dimensions (in pt) on every
  * page of a Chromium-saved PDF (ADR-0012).
  */
 export function assertPdfGeometry(
@@ -139,9 +139,9 @@ export function assertPdfGeometry(
     ...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s*\]/g)
   ]
   expect(boxes).toHaveLength(expectedPages)
-  // 100 mm × 210 mm = 283.46 × 595.28 pt; Chromium rounds to whole pixels (~282.96 × ~594.96).
+  // A5 = 148 × 210 mm. Allow Chromium rounding.
   const [minW, maxW, minH, maxH] =
-    orientation === 'upright' ? [282, 284, 594, 596] : [594, 596, 282, 284]
+    orientation === 'upright' ? [418, 421, 594, 596] : [594, 596, 418, 421]
   for (const [, wStr, hStr] of boxes) {
     const w = Number(wStr)
     const h = Number(hStr)
