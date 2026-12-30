@@ -35,7 +35,16 @@ export function useCreateProduct(): UseMutationReturnType<
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: CreateProductInput) => window.api.createProduct(input),
-    onSuccess: () => {
+    onSuccess: (created) => {
+      // Populate the cache synchronously so inline callers (e.g. Purchase cart)
+      // can select the new Product immediately without racing the refetch.
+      qc.setQueryData<Product[]>(KEYS.products, (old) => {
+        if (!old) return [created]
+        if (old.some((p) => p.id === created.id)) return old
+        return [...old, created].sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+        )
+      })
       void qc.invalidateQueries({ queryKey: KEYS.products })
       void qc.invalidateQueries({ queryKey: KEYS.productGroups })
     }
