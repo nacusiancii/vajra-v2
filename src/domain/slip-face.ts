@@ -4,8 +4,9 @@
  * Operator UI stays English. These helpers apply only to customer-facing
  * artifacts (SlipPreview, CreditVoucherPreview, and print paths that feed them).
  *
- * Customer and product names render bilingual (`English / Telugu`) when a
- * distinct Telugu translation is present, and English alone when missing (no
+ * Customer names render bilingual (`English / Telugu`) and product names render
+ * bilingual (`Telugu / English`) when a distinct Telugu translation is present,
+ * falling back to English alone when missing or case-insensitively equal (no
  * dangling `/` or blank gap). Place stays Telugu-first with English fallback.
  * Walk-in sales use the English strings stored on the Sale.
  */
@@ -16,16 +17,21 @@ export function isWalkinTxn(t: { customerId: number | null }): boolean {
 }
 
 /**
- * Join English and Telugu names as `English / Telugu`, trimming both sides,
- * omitting missing halves, and deduplicating case-insensitively when equal.
+ * Join English and Telugu names in the requested order, trimming both sides,
+ * omitting missing halves, and deduplicating case-insensitively (preferring
+ * English when equal).
  */
-function formatBilingual(en: string | null | undefined, te: string | null | undefined): string {
+function formatBilingual(
+  en: string | null | undefined,
+  te: string | null | undefined,
+  order: 'en-first' | 'te-first' = 'en-first'
+): string {
   const e = en?.trim() || ''
   const t = te?.trim() || ''
   if (!e) return t
   if (!t) return e
   if (e.toLowerCase() === t.toLowerCase()) return e
-  return `${e} / ${t}`
+  return order === 'te-first' ? `${t} / ${e}` : `${e} / ${t}`
 }
 
 /**
@@ -69,12 +75,12 @@ export function slipFacePlace(input: {
 }
 
 /**
- * Product line name on the customer face: `English / Telugu` when nameTe is set
+ * Product line name on the customer face: `Telugu / English` when nameTe is set
  * and distinct (case-insensitive), else English alone.
  */
 export function slipFaceProductName(
   englishName: string,
   nameTe: string | null | undefined
 ): string {
-  return formatBilingual(englishName, nameTe)
+  return formatBilingual(englishName, nameTe, 'te-first')
 }

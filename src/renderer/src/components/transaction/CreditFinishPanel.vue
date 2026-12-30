@@ -35,7 +35,7 @@ const props = withDefaults(
     place?: string
     phone?: string
     /**
-     * productId → customer-face product name (bilingual `English / Telugu` when
+     * productId → customer-face product name (bilingual `Telugu / English` when
      * Telugu is set, else English).
      */
     productFaceNames?: Record<number, string>

@@ -36,7 +36,7 @@ const props = withDefaults(
     /** Counterparty phone when known. Blank when absent (same as Credit Voucher). */
     phone?: string
     /**
-     * productId → customer-face product name (bilingual `English / Telugu` when
+     * productId → customer-face product name (bilingual `Telugu / English` when
      * Telugu is set, else English). Lines fall back to ledger English productName
      * when an id is absent.
      */

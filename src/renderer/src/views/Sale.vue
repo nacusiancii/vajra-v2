@@ -267,9 +267,10 @@ const cashDue = computed(() => Math.max(total.value - (upiCollected.value ?? 0),
 
 /**
  * Customer-facing face fields for Quotation / Credit Voucher (ADR-0003).
- * Customer & product names render bilingual (`English / Telugu`) when a distinct
- * Telugu name is set, else English alone. Place is Telugu-first with English
- * fallback. Walk-in sales stay English. Phone comes from Customer Master or walk-in.
+ * Customer names render `English / Telugu` and product names render
+ * `Telugu / English` when a distinct Telugu name is set, else English alone.
+ * Place is Telugu-first with English fallback. Walk-in sales stay English.
+ * Phone comes from Customer Master or walk-in.
  */
 const previewCustomer = computed(() => {
   const t = previewTxn.value
