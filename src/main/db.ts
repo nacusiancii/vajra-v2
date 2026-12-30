@@ -66,8 +66,9 @@ const SCHEMA = `
     -- Invoice and voucher share the same transaction ID; this only holds pre-finish reservations.
     credit_sale_reserved INTEGER NOT NULL DEFAULT 0,
     -- Serial numbering scheme for this Business Day (ADR-0009, ADR-0013).
-    -- Migrated v7 days stay 'v1' until Rollover; fresh v8 days and post-Rollover days open 'v2'.
-    serial_scheme TEXT NOT NULL DEFAULT 'v2' CHECK (serial_scheme IN ('v1', 'v2')),
+    -- Upgraded open days keep their existing scheme ('v1' or 'v2') until Rollover;
+    -- fresh v10 installs and post-Rollover days open 'v3' (hyphenated serials).
+    serial_scheme TEXT NOT NULL DEFAULT 'v3' CHECK (serial_scheme IN ('v1', 'v2', 'v3')),
     -- Exportable-record watermark: bumped on every finished txn write and Journal write (create / Edit / Cancel).
     -- last_export_generation is set when EOD export succeeds; Approve requires equality.
     ledger_generation INTEGER NOT NULL DEFAULT 0,
@@ -279,10 +280,27 @@ export function openAtCurrentVersion(dbPath: string): Database.Database {
       database.close()
       throw new Error(`No migration from schema v${v} to v${v + 1} — the shop's data was kept`)
     }
-    database.transaction(() => {
-      step(database)
-      database.pragma(`user_version = ${v + 1}`)
-    })()
+    // Disable foreign keys outside the transaction so table-rebuild migrations follow
+    // SQLite's documented 12-step procedure, then enforce integrity via foreign_key_check
+    // before committing and re-enabling foreign_keys.
+    try {
+      database.pragma('foreign_keys = OFF')
+      database.transaction(() => {
+        step(database)
+        const violations = database.pragma('foreign_key_check') as unknown[]
+        if (violations.length > 0) {
+          throw new Error(
+            `Migration v${v} → v${v + 1} violated foreign keys: ${JSON.stringify(violations.slice(0, 5))}`
+          )
+        }
+        database.pragma(`user_version = ${v + 1}`)
+      })()
+    } catch (err) {
+      database.close()
+      throw err
+    } finally {
+      if (database.open) database.pragma('foreign_keys = ON')
+    }
   }
   return database
 }

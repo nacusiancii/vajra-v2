@@ -11,11 +11,12 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table'
-import { useInventoryQuery } from '@/queries/operations'
+import { useBusinessDayQuery, useInventoryQuery } from '@/queries/operations'
 import { useTransactionsQuery } from '@/queries/transactions'
 import { formatBagKg, formatStockQty } from '@/lib/format'
 import type { InventoryRow } from '@domain/transaction'
 
+const { data: day } = useBusinessDayQuery()
 const { data: inventory, isLoading } = useInventoryQuery()
 const { data: transactions, isError: transactionsFailed } = useTransactionsQuery()
 const expanded = ref(new Set<number>())
@@ -137,7 +138,12 @@ function stock(row: InventoryRow, qty: number): string {
                   <p v-else-if="!transactions" class="py-2 text-muted-foreground">
                     Loading transactions…
                   </p>
-                  <InventoryTransactions v-else :row="row" :transactions="transactions" />
+                  <InventoryTransactions
+                    v-else
+                    :row="row"
+                    :transactions="transactions"
+                    :serial-scheme="day?.serialScheme"
+                  />
                 </TableCell>
               </TableRow>
             </template>

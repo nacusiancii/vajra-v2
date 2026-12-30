@@ -2,8 +2,9 @@
  * Hard invariant (ADR-0013): upgrading the app never wipes a released database.
  * A schema bump must ship with its migration; this fails CI before a release does.
  *
- * Also exercises the real SQLite v7 → v8 migration end-to-end: existing open Business
- * Days stay on 'v1' for creates & edits, then Rollover activates 'v2' prefixes.
+ * Also exercises the real SQLite v7 → v10 and v9 → v10 migrations end-to-end:
+ * existing open Business Days keep their current scheme ('v1' or 'v2') for creates
+ * & edits, then Rollover activates hyphenated 'v3' serials.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -201,7 +202,7 @@ describe('schema migrations', () => {
     expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(OLDEST_RELEASED_SCHEMA)
   })
 
-  it('migrates v7 to v8 preserving v1 on the open day and activating v2 at next Rollover', () => {
+  it('migrates v7 to current preserving v1 on the open day and activating v3 at next Rollover', () => {
     const dbPath = makeTempDbPath()
     const v7DayDate = '2026-07-18'
     const v7DateSuffix = dateToDDMMYYYY(v7DayDate)
@@ -330,6 +331,17 @@ describe('schema migrations', () => {
       expect(editedV1Sale.id).toBe(`SA-C-1.1-${v7DateSuffix}`)
       expect(displayTxnSerial(editedV1Sale)).toBe('C-1.1')
 
+      // Stock Transfer on the migrated v1 open day uses ST-1-DDMMYYYY and displays as '1'
+      // via hydrated serialScheme (not misclassified as v3 'ST-1').
+      const v1Transfer = txnRepo.createStockTransfer({
+        source: [{ productId: 1, bagSizeG: 50_000, qty: 1 }],
+        target: [{ productId: 2, bagSizeG: 25_000, qty: 2 }],
+        remarks: null
+      })
+      expect(v1Transfer.id).toBe(`ST-1-${v7DateSuffix}`)
+      expect(v1Transfer.serialScheme).toBe('v1')
+      expect(displayTxnSerial(v1Transfer)).toBe('1')
+
       // Existing & edited journals on the migrated open day stay v1 ('J-1' / 'J-1.1').
       const v1Journals = journalRepo.list()
       expect(v1Journals).toHaveLength(1)
@@ -346,7 +358,7 @@ describe('schema migrations', () => {
       const voidedV1Journal = journalRepo.get(v1Journals[0].id)!
       expect(voidedV1Journal.successorSerial).toBe('J-1.1')
 
-      // 3. Export EOD + Approve Rollover → next Business Day opens with 'v2'.
+      // 3. Export EOD + Approve Rollover → next Business Day opens with 'v3'.
       dayRepo.recordEodExport()
       const today = localToday()
       const nextDate = today > v7DayDate ? today : addDays(v7DayDate, 1)
@@ -354,9 +366,9 @@ describe('schema migrations', () => {
 
       const rolledDay = dayRepo.approveRollover(nextDate)
       expect(rolledDay.startDate).toBe(nextDate)
-      expect(rolledDay.serialScheme).toBe('v2')
+      expect(rolledDay.serialScheme).toBe('v3')
 
-      // Every transaction type & Journal on the post-Rollover day uses v2 prefixes.
+      // Every transaction type & Journal on the post-Rollover day uses v3 hyphenated serials.
       const cashSale = txnRepo.createSale({
         mode: 'cash',
         customerId: null,
@@ -380,9 +392,10 @@ describe('schema migrations', () => {
         reservedSeq: null,
         remarks: null
       })
-      expect(cashSale.id).toBe(`S1-${nextSuffix}`)
-      expect(displayTxnSerial(cashSale)).toBe('S1')
-      expect(printedTxnSerial(cashSale)).toBe('S1')
+      expect(cashSale.id).toBe(`S-1-${nextSuffix}`)
+      expect(cashSale.serialScheme).toBe('v3')
+      expect(displayTxnSerial(cashSale)).toBe('S-1')
+      expect(printedTxnSerial(cashSale)).toBe('S-1')
 
       const editedCashSale = txnRepo.editSale(cashSale.id, {
         mode: 'cash',
@@ -407,9 +420,9 @@ describe('schema migrations', () => {
         reservedSeq: null,
         remarks: null
       })
-      expect(editedCashSale.id).toBe(`S1.1-${nextSuffix}`)
-      expect(displayTxnSerial(editedCashSale)).toBe('S1.1')
-      expect(printedTxnSerial(editedCashSale)).toBe('S1.1')
+      expect(editedCashSale.id).toBe(`S-1.1-${nextSuffix}`)
+      expect(displayTxnSerial(editedCashSale)).toBe('S-1.1')
+      expect(printedTxnSerial(editedCashSale)).toBe('S-1.1')
 
       const creditSale = txnRepo.createSale({
         mode: 'credit',
@@ -434,9 +447,9 @@ describe('schema migrations', () => {
         reservedSeq: null,
         remarks: null
       })
-      expect(creditSale.id).toBe(`CS1-${nextSuffix}`)
-      expect(displayTxnSerial(creditSale)).toBe('CS1')
-      expect(printedTxnSerial(creditSale)).toBe('CS1')
+      expect(creditSale.id).toBe(`CS-1-${nextSuffix}`)
+      expect(displayTxnSerial(creditSale)).toBe('CS-1')
+      expect(printedTxnSerial(creditSale)).toBe('CS-1')
 
       const cashPurchase = txnRepo.createPurchase({
         mode: 'cash',
@@ -457,8 +470,8 @@ describe('schema migrations', () => {
         upiCollected: 0,
         remarks: null
       })
-      expect(cashPurchase.id).toBe(`P1-${nextSuffix}`)
-      expect(displayTxnSerial(cashPurchase)).toBe('P1')
+      expect(cashPurchase.id).toBe(`P-1-${nextSuffix}`)
+      expect(displayTxnSerial(cashPurchase)).toBe('P-1')
 
       const creditPurchase = txnRepo.createPurchase({
         mode: 'credit',
@@ -479,8 +492,8 @@ describe('schema migrations', () => {
         upiCollected: 0,
         remarks: null
       })
-      expect(creditPurchase.id).toBe(`CP1-${nextSuffix}`)
-      expect(displayTxnSerial(creditPurchase)).toBe('CP1')
+      expect(creditPurchase.id).toBe(`CP-1-${nextSuffix}`)
+      expect(displayTxnSerial(creditPurchase)).toBe('CP-1')
 
       const receipt = txnRepo.createMoneyTxn('RE', {
         customerId: 1,
@@ -490,8 +503,8 @@ describe('schema migrations', () => {
         discountAmount: 0,
         remarks: null
       })
-      expect(receipt.id).toBe(`R1-${nextSuffix}`)
-      expect(displayTxnSerial(receipt)).toBe('R1')
+      expect(receipt.id).toBe(`R-1-${nextSuffix}`)
+      expect(displayTxnSerial(receipt)).toBe('R-1')
 
       const payment = txnRepo.createMoneyTxn('PA', {
         customerId: 1,
@@ -501,8 +514,8 @@ describe('schema migrations', () => {
         discountAmount: 0,
         remarks: null
       })
-      expect(payment.id).toBe(`PMT1-${nextSuffix}`)
-      expect(displayTxnSerial(payment)).toBe('PMT1')
+      expect(payment.id).toBe(`PMT-1-${nextSuffix}`)
+      expect(displayTxnSerial(payment)).toBe('PMT-1')
 
       const income = txnRepo.createMoneyTxn('IN', {
         customerId: null,
@@ -512,8 +525,8 @@ describe('schema migrations', () => {
         discountAmount: 0,
         remarks: null
       })
-      expect(income.id).toBe(`I1-${nextSuffix}`)
-      expect(displayTxnSerial(income)).toBe('I1')
+      expect(income.id).toBe(`I-1-${nextSuffix}`)
+      expect(displayTxnSerial(income)).toBe('I-1')
 
       const expense = txnRepo.createMoneyTxn('EX', {
         customerId: null,
@@ -523,18 +536,20 @@ describe('schema migrations', () => {
         discountAmount: 0,
         remarks: null
       })
-      expect(expense.id).toBe(`E1-${nextSuffix}`)
-      expect(displayTxnSerial(expense)).toBe('E1')
+      expect(expense.id).toBe(`E-1-${nextSuffix}`)
+      expect(displayTxnSerial(expense)).toBe('E-1')
 
       const stockTransfer = txnRepo.createStockTransfer({
         source: [{ productId: 1, bagSizeG: 50_000, qty: 1 }],
         target: [{ productId: 2, bagSizeG: 25_000, qty: 2 }],
         remarks: null
       })
-      expect(stockTransfer.id).toBe(`ST1-${nextSuffix}`)
-      expect(displayTxnSerial(stockTransfer)).toBe('ST1')
+      expect(stockTransfer.id).toBe(`ST-1-${nextSuffix}`)
+      expect(stockTransfer.serialScheme).toBe('v3')
+      expect(displayTxnSerial(stockTransfer)).toBe('ST-1')
+      expect(displayTxnSerial(stockTransfer, rolledDay.serialScheme)).toBe('ST-1')
 
-      const v2Journal = journalRepo.create({
+      const v3Journal = journalRepo.create({
         debit: { name: 'Ravi', amount: 10_000, customerId: 1 },
         credit: null,
         remarks: null,
@@ -562,32 +577,273 @@ describe('schema migrations', () => {
         db
           .prepare(
             `INSERT INTO txn (id, business_day_id, type, seq, rev, total, client_request_id)
-             VALUES ('E999-dup', ?, 'EX', 999, 0, 100, 'migrated-txn-idem')`
+             VALUES ('E-999-dup', ?, 'EX', 999, 0, 100, 'migrated-txn-idem')`
           )
           .run(dayRepo.current().id)
       ).toThrow(/UNIQUE constraint failed/)
-      expect(v2Journal.serialScheme).toBe('v2')
-      expect(displayJournalSerial(v2Journal)).toBe('J1')
-      const editedV2Journal = journalRepo.edit(v2Journal.id, {
+      expect(v3Journal.serialScheme).toBe('v3')
+      expect(displayJournalSerial(v3Journal)).toBe('J-1')
+      const editedV3Journal = journalRepo.edit(v3Journal.id, {
         debit: { name: 'Ravi', amount: 15_000, customerId: 1 },
         credit: null,
         remarks: null
       })
-      expect(displayJournalSerial(editedV2Journal)).toBe('J1.1')
-      expect(journalRepo.get(v2Journal.id)?.successorSerial).toBe('J1.1')
+      expect(displayJournalSerial(editedV3Journal)).toBe('J-1.1')
+      expect(journalRepo.get(v3Journal.id)?.successorSerial).toBe('J-1.1')
     } finally {
       db.close()
     }
   })
 
-  it('fresh v8 install opens its first Business Day with localToday() and serial_scheme v2', () => {
+  it('migrates v9 to v10 updating business_day CHECK constraint, preserving open v2 day, and activating v3 at Rollover', () => {
+    const dbPath = makeTempDbPath()
+    const v9DayDate = '2026-12-26'
+    const v9DateSuffix = dateToDDMMYYYY(v9DayDate)
+
+    // 1. Seed a real v9 database (with closed v1 day + open v2 day + referencing txn, journal, opening_stock, draft).
+    const seed = new Database(dbPath)
+    seed.pragma('foreign_keys = ON')
+    seed.exec(V7_SCHEMA)
+    seed.exec(`
+      ALTER TABLE business_day ADD COLUMN serial_scheme TEXT NOT NULL DEFAULT 'v2' CHECK (serial_scheme IN ('v1', 'v2'));
+      ALTER TABLE txn ADD COLUMN client_request_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_day_client_request
+        ON txn(business_day_id, client_request_id) WHERE client_request_id IS NOT NULL;
+      ALTER TABLE journal ADD COLUMN client_request_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_day_client_request
+        ON journal(business_day_id, client_request_id) WHERE client_request_id IS NOT NULL;
+    `)
+    seed.pragma('user_version = 9')
+
+    seed.prepare(`INSERT INTO place (id, name) VALUES (1, 'Guntur')`).run()
+    seed
+      .prepare(
+        `INSERT INTO customer (id, name, place_id, phone) VALUES (1, 'Ravi', 1, '9876543210')`
+      )
+      .run()
+    seed.prepare(`INSERT INTO product_group (id, name) VALUES (1, 'Dal')`).run()
+    seed
+      .prepare(
+        `INSERT INTO product (id, name, product_group_id, default_bag_size_g)
+         VALUES (1, 'Toor Dal', 1, 50000), (2, 'Moong Dal', 1, 25000)`
+      )
+      .run()
+    // Closed historical v1 day + open v2 day
+    seed
+      .prepare(
+        `INSERT INTO business_day (id, start_date, status, closed_at, serial_scheme)
+         VALUES (1, '2026-12-25', 'closed', datetime('now'), 'v1')`
+      )
+      .run()
+    seed
+      .prepare(
+        `INSERT INTO business_day (id, start_date, status, credit_sale_reserved, serial_scheme, ledger_generation, last_export_generation)
+         VALUES (2, ?, 'open', 3, 'v2', 2, 2)`
+      )
+      .run(v9DayDate)
+    seed
+      .prepare(`INSERT INTO opening_stock (business_day_id, product_id, qty) VALUES (2, 1, 500000)`)
+      .run()
+    const v2SaleId = `S1-${v9DateSuffix}`
+    seed
+      .prepare(
+        `INSERT INTO txn (id, business_day_id, type, seq, rev, sale_mode, walkin_name, walkin_place, cash_in, total)
+         VALUES (?, 2, 'SA', 1, 0, 'cash', 'Walk in', 'Walk in', 300000, 300000)`
+      )
+      .run(v2SaleId)
+    seed
+      .prepare(
+        `INSERT INTO txn_line (txn_id, side, product_id, is_loose, bag_size_g, quintal_rate, qty, stock_delta, line_total)
+         VALUES (?, 'single', 1, 0, 50000, 600000, 1, -50000, 300000)`
+      )
+      .run(v2SaleId)
+    seed
+      .prepare(
+        `INSERT INTO journal (business_day_id, seq, rev, debit_name, debit_amount)
+         VALUES (2, 1, 0, 'Ravi', 10000)`
+      )
+      .run()
+    seed.prepare(`INSERT INTO draft (business_day_id, type, payload) VALUES (2, 'SA', '{}')`).run()
+    seed.close()
+
+    // 2. Open at current version (twice to confirm idempotency and FK integrity).
+    const firstOpen = openAtCurrentVersion(dbPath)
+    expect(firstOpen.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
+    expect(firstOpen.pragma('foreign_keys', { simple: true })).toBe(1)
+    expect(firstOpen.pragma('foreign_key_check')).toEqual([])
+    firstOpen.close()
+
+    const db = openAtCurrentVersion(dbPath)
+    try {
+      expect(db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
+      expect(db.pragma('foreign_keys', { simple: true })).toBe(1)
+      expect(db.pragma('foreign_key_check')).toEqual([])
+
+      // Closed historical day and open v2 day kept their serial_scheme and rows intact.
+      const days = db
+        .prepare(`SELECT id, status, serial_scheme FROM business_day ORDER BY id`)
+        .all() as Array<{ id: number; status: string; serial_scheme: string }>
+      expect(days).toEqual([
+        { id: 1, status: 'closed', serial_scheme: 'v1' },
+        { id: 2, status: 'open', serial_scheme: 'v2' }
+      ])
+
+      // CHECK constraint rejects unknown schemes while allowing v1/v2/v3.
+      expect(() =>
+        db
+          .prepare(
+            `INSERT INTO business_day (start_date, status, serial_scheme) VALUES ('2026-12-27', 'closed', 'v4')`
+          )
+          .run()
+      ).toThrow(/CHECK constraint failed/)
+
+      const dayRepo = new BusinessDayRepo(db)
+      const txnRepo = new TransactionRepo(db)
+      const journalRepo = new JournalRepo(db)
+
+      const migratedDay = dayRepo.current()
+      expect(migratedDay.id).toBe(2)
+      expect(migratedDay.serialScheme).toBe('v2')
+      expect(migratedDay.ledgerGeneration).toBe(2)
+      expect(migratedDay.lastExportGeneration).toBe(2)
+      expect(
+        (
+          db.prepare(`SELECT credit_sale_reserved FROM business_day WHERE id = 2`).get() as {
+            credit_sale_reserved: number
+          }
+        ).credit_sale_reserved
+      ).toBe(3)
+      expect(
+        (
+          db
+            .prepare(`SELECT qty FROM opening_stock WHERE business_day_id = 2 AND product_id = 1`)
+            .get() as { qty: number }
+        ).qty
+      ).toBe(500_000)
+      expect(
+        (
+          db.prepare(`SELECT COUNT(*) AS n FROM draft WHERE business_day_id = 2`).get() as {
+            n: number
+          }
+        ).n
+      ).toBe(1)
+
+      // Existing v2 sale, new create, and Edit void-successor stay on v2.
+      const existing = txnRepo.getById(v2SaleId)!
+      expect(existing.serialScheme).toBe('v2')
+      expect(displayTxnSerial(existing, migratedDay.serialScheme)).toBe('S1')
+
+      const editedV2 = txnRepo.editSale(v2SaleId, {
+        mode: 'cash',
+        customerId: null,
+        walkin: { name: 'Walk in', place: 'Walk in', phone: null },
+        lines: [
+          {
+            productId: 1,
+            isLoose: false,
+            bagSizeG: 50_000,
+            quintalRate: 620_000,
+            perKgRate: null,
+            qty: 1,
+            loadingCharge: 0
+          }
+        ],
+        additionalCharges: 0,
+        loadingApplied: false,
+        discountAmount: 0,
+        cashCollected: 310_000,
+        upiCollected: 0,
+        reservedSeq: null,
+        remarks: null
+      })
+      expect(editedV2.id).toBe(`S1.1-${v9DateSuffix}`)
+      expect(displayTxnSerial(editedV2, migratedDay.serialScheme)).toBe('S1.1')
+
+      const v2Transfer = txnRepo.createStockTransfer({
+        source: [{ productId: 1, bagSizeG: 50_000, qty: 1 }],
+        target: [{ productId: 2, bagSizeG: 25_000, qty: 2 }],
+        remarks: null
+      })
+      expect(v2Transfer.id).toBe(`ST1-${v9DateSuffix}`)
+      expect(displayTxnSerial(v2Transfer, migratedDay.serialScheme)).toBe('ST1')
+
+      const v2Journals = journalRepo.list()
+      expect(v2Journals).toHaveLength(1)
+      expect(v2Journals[0].serialScheme).toBe('v2')
+      expect(displayJournalSerial(v2Journals[0])).toBe('J1')
+      const editedV2Journal = journalRepo.edit(v2Journals[0].id, {
+        debit: { name: 'Ravi', amount: 20_000, customerId: null },
+        credit: null,
+        remarks: null
+      })
+      expect(displayJournalSerial(editedV2Journal)).toBe('J1.1')
+      expect(journalRepo.get(v2Journals[0].id)?.successorSerial).toBe('J1.1')
+
+      // 3. Approve Rollover → next Business Day opens with 'v3' and hyphenated serials.
+      dayRepo.recordEodExport()
+      const today = localToday()
+      const nextDate = today > v9DayDate ? today : addDays(v9DayDate, 1)
+      const nextSuffix = dateToDDMMYYYY(nextDate)
+
+      const rolledDay = dayRepo.approveRollover(nextDate)
+      expect(rolledDay.id).toBeGreaterThan(2)
+      expect(rolledDay.serialScheme).toBe('v3')
+
+      const v3Sale = txnRepo.createSale({
+        mode: 'credit',
+        customerId: 1,
+        walkin: null,
+        lines: [
+          {
+            productId: 1,
+            isLoose: false,
+            bagSizeG: 50_000,
+            quintalRate: 600_000,
+            perKgRate: null,
+            qty: 1,
+            loadingCharge: 0
+          }
+        ],
+        additionalCharges: 0,
+        loadingApplied: false,
+        discountAmount: 0,
+        cashCollected: 0,
+        upiCollected: 0,
+        reservedSeq: null,
+        remarks: null
+      })
+      expect(v3Sale.id).toBe(`CS-1-${nextSuffix}`)
+      expect(displayTxnSerial(v3Sale, rolledDay.serialScheme)).toBe('CS-1')
+      expect(printedTxnSerial(v3Sale)).toBe('CS-1')
+
+      const v3Transfer = txnRepo.createStockTransfer({
+        source: [{ productId: 1, bagSizeG: 50_000, qty: 1 }],
+        target: [{ productId: 2, bagSizeG: 25_000, qty: 2 }],
+        remarks: null
+      })
+      expect(v3Transfer.id).toBe(`ST-1-${nextSuffix}`)
+      expect(displayTxnSerial(v3Transfer, rolledDay.serialScheme)).toBe('ST-1')
+
+      const v3Journal = journalRepo.create({
+        debit: { name: 'Ravi', amount: 10_000, customerId: 1 },
+        credit: null,
+        remarks: null
+      })
+      expect(v3Journal.serialScheme).toBe('v3')
+      expect(displayJournalSerial(v3Journal)).toBe('J-1')
+    } finally {
+      db.close()
+    }
+  })
+
+  it('fresh v10 install opens its first Business Day with localToday() and serial_scheme v3', () => {
     const dbPath = makeTempDbPath()
     const db = openAtCurrentVersion(dbPath)
     try {
       ensureOpenBusinessDay(db)
       const day = new BusinessDayRepo(db).current()
       expect(day.startDate).toBe(localToday())
-      expect(day.serialScheme).toBe('v2')
+      expect(day.serialScheme).toBe('v3')
     } finally {
       db.close()
     }

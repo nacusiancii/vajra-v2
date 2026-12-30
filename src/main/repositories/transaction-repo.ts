@@ -32,6 +32,7 @@ interface TxnRow {
   type: TxnType
   seq: number
   rev: number
+  serial_scheme: SerialScheme
   sale_mode: 'cash' | 'credit' | null
   customer_id: number | null
   customer_name: string | null
@@ -114,8 +115,10 @@ export class TransactionRepo {
     const dayId = this.currentDayId()
     const rows = this.db
       .prepare(
-        `SELECT t.*, c.name AS customer_name
-         FROM txn t LEFT JOIN customer c ON c.id = t.customer_id
+        `SELECT t.*, c.name AS customer_name, d.serial_scheme AS serial_scheme
+         FROM txn t
+         JOIN business_day d ON d.id = t.business_day_id
+         LEFT JOIN customer c ON c.id = t.customer_id
          WHERE t.business_day_id = ?
          ORDER BY t.created_at DESC, t.id DESC`
       )
@@ -126,8 +129,10 @@ export class TransactionRepo {
   getById(id: string): Txn | undefined {
     const row = this.db
       .prepare(
-        `SELECT t.*, c.name AS customer_name
-         FROM txn t LEFT JOIN customer c ON c.id = t.customer_id
+        `SELECT t.*, c.name AS customer_name, d.serial_scheme AS serial_scheme
+         FROM txn t
+         JOIN business_day d ON d.id = t.business_day_id
+         LEFT JOIN customer c ON c.id = t.customer_id
          WHERE t.id = ?`
       )
       .get(id) as TxnRow | undefined
@@ -767,6 +772,7 @@ export class TransactionRepo {
       type: row.type,
       seq: row.seq,
       rev: row.rev ?? 0,
+      serialScheme: row.serial_scheme,
       saleMode: row.sale_mode,
       customerId: row.customer_id,
       customerName: row.customer_name,

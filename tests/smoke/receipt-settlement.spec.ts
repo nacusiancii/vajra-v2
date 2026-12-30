@@ -41,7 +41,7 @@ test('receipt cash + UPI + discount stores and edits round-trip', async ({ page 
   await expect(page.getByTestId('transactions-page')).toBeVisible()
   await expect(page.getByTestId('txn-row').getByRole('cell')).toHaveText([
     'Receipt',
-    'R1',
+    'R-1',
     'Lakshmi Traders Less ₹100.00',
     '₹700.00',
     '₹200.00',
@@ -75,7 +75,7 @@ test('receipt cash + UPI + discount stores and edits round-trip', async ({ page 
   await party.clear()
 
   // Re-open the live receipt from its history and confirm the discount stuck.
-  await page.getByRole('button', { name: 'Show edit history for Receipt R1.1' }).click()
+  await page.getByRole('button', { name: 'Show edit history for Receipt R-1.1' }).click()
   await expect(page.getByTestId('txn-row')).toHaveCount(2)
   await expect(page.getByText('Less ₹100.00')).toBeVisible()
   await expect(page.getByText('Less ₹150.00')).toBeVisible()

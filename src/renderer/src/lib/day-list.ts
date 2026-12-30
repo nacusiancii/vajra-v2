@@ -1,5 +1,10 @@
 import { displayJournalSerial, type DayEntry } from '@domain/journal'
-import { displayTxnSerial, printedTxnSerial, TXN_TYPE_LABELS } from '@domain/transaction'
+import {
+  displayTxnSerial,
+  printedTxnSerial,
+  TXN_TYPE_LABELS,
+  type SerialScheme
+} from '@domain/transaction'
 import { formatRupees } from './format'
 import { txnCounterparty } from './txn-edit'
 
@@ -19,7 +24,7 @@ export interface DayListRow {
 }
 
 /** A Journal has no drawer or credit impact. Keep its amounts with the named parties. */
-export function dayListRow(entry: DayEntry): DayListRow {
+export function dayListRow(entry: DayEntry, serialScheme?: SerialScheme): DayListRow {
   if (entry.kind === 'journal') {
     const j = entry.journal
     const parties: DayListRow['parties'] = []
@@ -29,7 +34,7 @@ export function dayListRow(entry: DayEntry): DayListRow {
     return {
       entry,
       type: 'Journal',
-      serial: displayJournalSerial(j),
+      serial: displayJournalSerial(j, serialScheme),
       parties,
       amounts: {},
       voided: j.voided,
@@ -45,7 +50,7 @@ export function dayListRow(entry: DayEntry): DayListRow {
   return {
     entry,
     type: mode + TXN_TYPE_LABELS[t.type],
-    serial: displayTxnSerial(t),
+    serial: displayTxnSerial(t, serialScheme),
     parties: [
       {
         name: txnCounterparty(t),

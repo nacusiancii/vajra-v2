@@ -14,12 +14,17 @@ import {
   displayTxnSerial,
   TXN_TYPE_LABELS,
   type InventoryRow,
+  type SerialScheme,
   type Txn,
   type TxnLine,
   type TxnLineSide
 } from '@domain/transaction'
 
-const props = defineProps<{ row: InventoryRow; transactions: Txn[] }>()
+const props = defineProps<{
+  row: InventoryRow
+  transactions: Txn[]
+  serialScheme?: SerialScheme
+}>()
 
 function counterpart(txn: Txn, side: TxnLineSide): string {
   if (side === 'single') return txnCounterparty(txn)
@@ -81,7 +86,9 @@ const movements = computed(() =>
         <TableCell class="whitespace-normal">
           <span v-if="movement.txn.saleMode" class="capitalize">{{ movement.txn.saleMode }}</span>
           {{ TXN_TYPE_LABELS[movement.txn.type] }}
-          <span class="text-muted-foreground">#{{ displayTxnSerial(movement.txn) }}</span>
+          <span class="whitespace-nowrap text-muted-foreground"
+            >#{{ displayTxnSerial(movement.txn, props.serialScheme) }}</span
+          >
         </TableCell>
         <TableCell class="whitespace-normal break-words">{{ movement.counterpart }}</TableCell>
         <TableCell class="text-right whitespace-normal tabular-nums">{{

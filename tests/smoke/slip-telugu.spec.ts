@@ -159,8 +159,8 @@ test('cash sale invoice shows bilingual customer and product names, mobile, comp
   await expectInsideBounds(invoiceSheet, productLines.nth(1).getByTestId('slip-line-bag'))
 
   // ADR-0012: Print & finish saves one portrait A5 page per copy (two by default).
-  // Printed serial is date-free (`S1`); saved PDF filename retains stored txn.id (`S1-DDMMYYYY_quotation.pdf`).
-  await expect(page.getByTestId('sale-number')).toHaveText('S1')
+  // Printed serial is date-free (`S-1`); saved PDF filename retains stored txn.id (`S-1-DDMMYYYY_quotation.pdf`).
+  await expect(page.getByTestId('sale-number')).toHaveText('S-1')
   const printedSerial = await page.getByTestId('sale-number').innerText()
   await page.getByTestId('slip-done').click()
   await expect(page.getByTestId('home-page')).toBeVisible()

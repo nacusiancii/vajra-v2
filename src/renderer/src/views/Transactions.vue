@@ -38,7 +38,7 @@ import {
 } from '@/lib/day-list'
 import { useCancelJournal, useDayEntriesQuery } from '@/queries/journals'
 import { useVoidTransaction } from '@/queries/transactions'
-import { useHasDeletePasswordQuery } from '@/queries/operations'
+import { useBusinessDayQuery, useHasDeletePasswordQuery } from '@/queries/operations'
 import { formatRupees } from '@/lib/format'
 import { txnEditPath } from '@/lib/txn-edit'
 import { userFacingError } from '@/lib/utils'
@@ -47,11 +47,14 @@ import { txnsFromDayEntries, type Journal } from '@domain/journal'
 
 const router = useRouter()
 const { data: entries, isLoading } = useDayEntriesQuery()
+const { data: day } = useBusinessDayQuery()
 const hasDeletePasswordQuery = useHasDeletePasswordQuery()
 const cancelJournal = useCancelJournal()
 const voidTransaction = useVoidTransaction()
 
-const rows = computed(() => (entries.value ?? []).map(dayListRow))
+const rows = computed(() =>
+  (entries.value ?? []).map((entry) => dayListRow(entry, day.value?.serialScheme))
+)
 const types = computed(() => [...new Set(rows.value.map((row) => row.type))].sort())
 const type = ref('all')
 const party = ref('')
