@@ -35,6 +35,7 @@ import { showToast } from '@/lib/toast'
 import { formatDayLong, formatRupees, formatStockQty } from '@/lib/format'
 import { userFacingError } from '@/lib/utils'
 import { canApproveRollover, summariseDrawer } from '@domain/transaction'
+import { hasInventoryActivity } from '@domain/inventory'
 import {
   localToday,
   minNextBusinessDayStartDate,
@@ -52,7 +53,11 @@ import {
 const router = useRouter()
 const { data: day } = useBusinessDayQuery()
 const { data: transactions } = useTransactionsQuery()
-const { data: inventory } = useInventoryQuery()
+const {
+  data: inventory,
+  isLoading: inventoryLoading,
+  isError: inventoryError
+} = useInventoryQuery()
 const { data: drafts } = useDraftsQuery()
 const { data: dayEntries, isLoading: dayEntriesLoading } = useDayEntriesQuery()
 const approveRollover = useApproveRollover()
@@ -71,6 +76,7 @@ const today = localToday()
 
 const txns = computed(() => transactions.value ?? [])
 const inv = computed(() => inventory.value ?? [])
+const activeInventory = computed(() => inv.value.filter(hasInventoryActivity))
 const draftList = computed(() => drafts.value ?? [])
 const drawer = computed(() => summariseDrawer(txns.value))
 const shortfalls = computed(() => inv.value.filter((r) => r.closing < 0))
@@ -377,31 +383,50 @@ function approve(): void {
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableRow v-if="inv.length === 0">
+            <TableRow v-if="inventoryLoading">
+              <TableCell :colspan="6" class="py-6 text-center text-muted-foreground">
+                Loading…
+              </TableCell>
+            </TableRow>
+            <TableRow v-else-if="inventoryError">
+              <TableCell :colspan="6" class="py-6 text-center text-destructive" role="alert">
+                Could not load stock.
+              </TableCell>
+            </TableRow>
+            <TableRow v-else-if="inv.length === 0">
               <TableCell :colspan="6" class="py-6 text-center text-muted-foreground">
                 No products in the catalog.
               </TableCell>
             </TableRow>
-            <TableRow
-              v-for="row in inv"
-              :key="row.productId"
-              :class="row.closing < 0 ? 'bg-red-50 dark:bg-red-950/30' : ''"
-              data-testid="rollover-stock-row"
-            >
-              <TableCell>{{ row.productName }}</TableCell>
-              <TableCell class="text-right tabular-nums">{{ bags(row, row.opening) }}</TableCell>
-              <TableCell class="text-right tabular-nums">{{ bags(row, row.purchased) }}</TableCell>
-              <TableCell class="text-right tabular-nums">{{ bags(row, row.sold) }}</TableCell>
-              <TableCell class="text-right tabular-nums">{{
-                bags(row, row.transferIn - row.transferOut)
-              }}</TableCell>
-              <TableCell
-                class="text-right font-semibold tabular-nums"
-                :class="row.closing < 0 ? 'text-red-700 dark:text-red-400' : ''"
-              >
-                {{ bags(row, row.closing) }}
+            <TableRow v-else-if="activeInventory.length === 0">
+              <TableCell :colspan="6" class="py-6 text-center text-muted-foreground">
+                No products with stock or movement today.
               </TableCell>
             </TableRow>
+            <template v-else>
+              <TableRow
+                v-for="row in activeInventory"
+                :key="row.productId"
+                :class="row.closing < 0 ? 'bg-red-50 dark:bg-red-950/30' : ''"
+                data-testid="rollover-stock-row"
+              >
+                <TableCell>{{ row.productName }}</TableCell>
+                <TableCell class="text-right tabular-nums">{{ bags(row, row.opening) }}</TableCell>
+                <TableCell class="text-right tabular-nums">{{
+                  bags(row, row.purchased)
+                }}</TableCell>
+                <TableCell class="text-right tabular-nums">{{ bags(row, row.sold) }}</TableCell>
+                <TableCell class="text-right tabular-nums">{{
+                  bags(row, row.transferIn - row.transferOut)
+                }}</TableCell>
+                <TableCell
+                  class="text-right font-semibold tabular-nums"
+                  :class="row.closing < 0 ? 'text-red-700 dark:text-red-400' : ''"
+                >
+                  {{ bags(row, row.closing) }}
+                </TableCell>
+              </TableRow>
+            </template>
           </TableBody>
         </Table>
       </div>

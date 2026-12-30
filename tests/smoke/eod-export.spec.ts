@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
-import { openManagement, pickCartProduct, seedProduct } from './helpers'
+import { goHome, openManagement, pickCartProduct, seedProduct } from './helpers'
 import ExcelJS from 'exceljs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -65,11 +65,26 @@ test('Rollover Export Report writes *_eod_report.xlsx with expected sheets', asy
   expect(exportDir, 'smoke fixture must set VAJRA_EOD_EXPORT_DIR').toBeTruthy()
 
   await seedProduct(page, { name: 'Toor Dal' })
+  await seedProduct(page, { name: 'Idle Rice', group: 'Grain' })
+
+  // Before any stock or movement, Rollover hides idle products while Inventory shows the full catalog.
+  await openManagement(page, 'Rollover')
+  await expect(page.getByTestId('rollover-page')).toBeVisible()
+  await expect(page.getByText('No products with stock or movement today.')).toBeVisible()
+  await expect(page.getByTestId('rollover-stock-row')).toHaveCount(0)
+  await goHome(page)
+
+  await openManagement(page, 'Inventory')
+  await expect(page.getByTestId('inventory-row')).toHaveCount(2)
+  await goHome(page)
+
   await creditPurchase(page)
   await cashSale(page)
 
   await openManagement(page, 'Rollover')
   await expect(page.getByTestId('rollover-page')).toBeVisible()
+  await expect(page.getByTestId('rollover-stock-row')).toHaveCount(1)
+  await expect(page.getByTestId('rollover-stock-row')).toContainText('Toor Dal')
   await expect(page.getByTestId('eod-export')).toBeVisible()
 
   await page.getByTestId('eod-export').click()
@@ -94,6 +109,10 @@ test('Rollover Export Report writes *_eod_report.xlsx with expected sheets', asy
     'Summary',
     'Audit'
   ])
+
+  const invSheet = wb.getWorksheet('Inventory')!
+  expect(invSheet.rowCount).toBe(3)
+  expect(invSheet.getCell(3, 3).value).toBe('Toor Dal')
 
   // Toast confirms silent write (folder name VajraExports under temp userData).
   const toast = page.getByTestId('toast')
