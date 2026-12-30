@@ -138,12 +138,13 @@ describe('slip-face (ADR-0003)', () => {
   })
 
   describe('slipFaceProductName', () => {
-    it('shows English / Telugu when set, English alone when empty, and deduplicates', () => {
-      expect(slipFaceProductName('Toor Dal', 'కందిపప్పు')).toBe('Toor Dal / కందిపప్పు')
+    it('shows Telugu / English when set, English alone when empty, and deduplicates', () => {
+      expect(slipFaceProductName('Toor Dal', 'కందిపప్పు')).toBe('కందిపప్పు / Toor Dal')
       expect(slipFaceProductName('Toor Dal', null)).toBe('Toor Dal')
       expect(slipFaceProductName('Toor Dal', '')).toBe('Toor Dal')
       expect(slipFaceProductName('Toor Dal', '  ')).toBe('Toor Dal')
       expect(slipFaceProductName('  Toor Dal  ', ' toor dal ')).toBe('Toor Dal')
+      expect(slipFaceProductName('  ', 'కందిపప్పు')).toBe('కందిపప్పు')
     })
   })
 })

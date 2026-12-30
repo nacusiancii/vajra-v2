@@ -76,8 +76,9 @@ export function useSalePrinting(options: SalePrintingOptions): {
         const paper = queue[0]
         printing.value = paper
         await nextTick()
-        // The back can be collapsed. Its medium Telugu product names are then print-only.
-        if (paper === 'back' || paper === 'voucher') {
+        // Quotation (on Credit finish) and voucher back can be unmounted until
+        // print time; ensure medium Telugu product names are loaded first.
+        if (paper !== 'front') {
           await document.fonts.load('500 16px "Noto Sans Telugu"', 'చేవుత్తరము')
         }
         await document.fonts.ready
