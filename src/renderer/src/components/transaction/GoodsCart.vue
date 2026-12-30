@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Plus, Trash2 } from '@lucide/vue'
+import { PackagePlus, Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -28,10 +28,24 @@ export type { CartLine }
 
 type Focusable = { focus: () => void }
 
-const props = defineProps<{
-  products: Product[]
-  /** Bag Types in grams. */
-  bagTypes: number[]
+const props = withDefaults(
+  defineProps<{
+    products: Product[]
+    /** Bag Types in grams. */
+    bagTypes: number[]
+    /** Show an inline Add Product trigger (Purchase entry only). */
+    allowAddProduct?: boolean
+    /** Disable the inline Add Product trigger (e.g. while submitting or edit refused). */
+    addProductDisabled?: boolean
+  }>(),
+  {
+    allowAddProduct: false,
+    addProductDisabled: false
+  }
+)
+
+const emit = defineEmits<{
+  'add-product': []
 }>()
 
 const lines = defineModel<CartLine[]>({ required: true })
@@ -164,7 +178,35 @@ function onBagOrLooseChange(line: CartLine, value: unknown): void {
   line.bagSizeG = v === '' ? null : Number(v)
 }
 
-defineExpose({ ensureLineAndFocusProduct })
+/**
+ * Assign a newly created Product into the cart without waiting for an async
+ * product-list refetch: fills the first empty line (no productId) if one
+ * exists, or appends a new line with the Product selected. Returns the target
+ * row index so the caller can hand off focus to Qty once its dialog closes.
+ */
+function selectCreatedProduct(product: Product): number {
+  const emptyIndex = lines.value.findIndex((l) => l.productId == null)
+  if (emptyIndex >= 0) {
+    const line = lines.value[emptyIndex]
+    line.productId = product.id
+    if (!line.isLoose) {
+      line.bagSizeG = product.defaultBagSizeG
+    }
+    return emptyIndex
+  }
+  const index = lines.value.length
+  lines.value = [
+    ...lines.value,
+    {
+      ...emptyCartLine(),
+      productId: product.id,
+      bagSizeG: product.defaultBagSizeG
+    }
+  ]
+  return index
+}
+
+defineExpose({ ensureLineAndFocusProduct, selectCreatedProduct, focusQty })
 </script>
 
 <template>
@@ -262,10 +304,29 @@ defineExpose({ ensureLineAndFocusProduct })
         </TableRow>
       </TableBody>
     </Table>
-    <div class="border-t p-2">
-      <Button variant="outline" size="sm" data-testid="cart-add-line" @click="addLine">
+    <div class="flex flex-wrap items-center gap-2 border-t p-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-testid="cart-add-line"
+        @click="addLine"
+      >
         <Plus class="mr-2 size-4" />
         Add Line
+      </Button>
+      <Button
+        v-if="allowAddProduct"
+        type="button"
+        variant="outline"
+        size="sm"
+        class="ml-auto"
+        :disabled="addProductDisabled"
+        data-testid="cart-add-product"
+        @click="emit('add-product')"
+      >
+        <PackagePlus class="mr-2 size-4" />
+        Add Product
       </Button>
     </div>
   </div>

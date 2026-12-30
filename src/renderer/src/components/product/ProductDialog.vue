@@ -36,12 +36,14 @@ import { useProductsQuery, useProductGroupsQuery } from '@/queries/products'
 const props = defineProps<{
   open: boolean
   product: Product | null
+  error?: string | null
 }>()
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
   create: [input: CreateProductInput]
   update: [id: number, input: UpdateProductInput]
+  'close-auto-focus': [event: Event]
 }>()
 
 const isEditing = computed(() => props.product !== null)
@@ -83,6 +85,7 @@ watch(
 )
 
 const nameConflict = computed(() => {
+  if (!props.open) return false
   const name = values.name?.trim()
   if (!name) return false
   return isNameTaken(name, products.value ?? [], props.product?.id)
@@ -120,7 +123,11 @@ const onSubmit = handleSubmit((formValues) => {
 
 <template>
   <Dialog :open="open" @update:open="$emit('update:open', $event)">
-    <DialogContent class="sm:max-w-lg" data-testid="product-dialog">
+    <DialogContent
+      class="sm:max-w-lg"
+      data-testid="product-dialog"
+      @close-auto-focus="$emit('close-auto-focus', $event)"
+    >
       <DialogHeader>
         <DialogTitle>{{ isEditing ? 'Edit Product' : 'Add Product' }}</DialogTitle>
       </DialogHeader>
@@ -210,6 +217,15 @@ const onSubmit = handleSubmit((formValues) => {
             @update:model-value="setFieldValue('remarks', $event as string)"
           />
         </div>
+
+        <p
+          v-if="error"
+          class="text-sm text-destructive"
+          data-testid="product-dialog-error"
+          role="alert"
+        >
+          {{ error }}
+        </p>
 
         <DialogFooter>
           <Button type="button" variant="outline" @click="$emit('update:open', false)">

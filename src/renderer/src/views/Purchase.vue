@@ -23,7 +23,8 @@ import {
 import GoodsCart from '@/components/transaction/GoodsCart.vue'
 import { emptyCartLine, type CartLine } from '@/components/transaction/cart-line'
 import CustomerSelect from '@/components/customer/CustomerSelect.vue'
-import { useProductsQuery } from '@/queries/products'
+import ProductDialog from '@/components/product/ProductDialog.vue'
+import { useCreateProduct, useProductsQuery } from '@/queries/products'
 import { useSettingsQuery } from '@/queries/operations'
 import {
   fetchDraft,
@@ -46,6 +47,7 @@ import { formatMoneyDomain } from '@/lib/numeric-field'
 import { useSubmitLock } from '@/lib/submit-lock'
 import { userFacingError } from '@/lib/utils'
 import { normalizeWalkin, type CreatePurchaseInput, type SaleMode } from '@domain/transaction'
+import type { CreateProductInput } from '@domain/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -63,6 +65,7 @@ function modeFromQuery(): SaleMode | null {
 
 const { data: products } = useProductsQuery()
 const { data: settings } = useSettingsQuery()
+const createProduct = useCreateProduct()
 const createPurchase = useCreatePurchase()
 const editPurchase = useEditPurchase()
 const savePurchaseDraft = useSavePurchaseDraft()
@@ -100,6 +103,61 @@ const submitLock = useSubmitLock()
 const actionsDisabled = computed(
   () => submitLock.locked.value || editLoading.value || editRefused.value
 )
+
+const productDialogOpen = ref(false)
+const productDialogError = ref<string | null>(null)
+/** Synchronous double-submit guard (TanStack Query's isPending flips asynchronously). */
+let creatingProduct = false
+/** Row index whose Qty input takes focus once ProductDialog finishes closing. */
+let pendingFocusQtyIndex: number | null = null
+
+function openAddProduct(): void {
+  if (actionsDisabled.value) return
+  pendingFocusQtyIndex = null
+  productDialogError.value = null
+  productDialogOpen.value = true
+}
+
+function onProductDialogOpenChange(open: boolean): void {
+  productDialogOpen.value = open
+  if (!open) productDialogError.value = null
+}
+
+function onProductCreate(input: CreateProductInput): void {
+  if (creatingProduct || !productDialogOpen.value) return
+  creatingProduct = true
+  productDialogError.value = null
+  createProduct.mutate(input, {
+    onSuccess: (created) => {
+      const index = goodsCart.value?.selectCreatedProduct(created) ?? null
+      if (productDialogOpen.value) {
+        pendingFocusQtyIndex = index
+        productDialogOpen.value = false
+      } else if (index != null) {
+        goodsCart.value?.focusQty(index)
+      }
+    },
+    onError: (err) => {
+      const msg = userFacingError(err, 'Could not add Product')
+      if (productDialogOpen.value) {
+        productDialogError.value = msg
+      } else {
+        error.value = msg
+      }
+    },
+    onSettled: () => {
+      creatingProduct = false
+    }
+  })
+}
+
+function onProductDialogCloseAutoFocus(event: Event): void {
+  if (pendingFocusQtyIndex == null) return
+  const index = pendingFocusQtyIndex
+  pendingFocusQtyIndex = null
+  event.preventDefault()
+  goodsCart.value?.focusQty(index)
+}
 
 // Customer Master pick → first product line only when that line is still empty.
 watch(customerId, (id) => {
@@ -487,6 +545,9 @@ watch(
               v-model="lines"
               :products="productList"
               :bag-types="bagTypes"
+              allow-add-product
+              :add-product-disabled="actionsDisabled"
+              @add-product="openAddProduct"
             />
           </CardContent>
         </Card>
@@ -597,6 +658,15 @@ watch(
           </CardFooter>
         </Card>
       </template>
+
+      <ProductDialog
+        :open="productDialogOpen"
+        :product="null"
+        :error="productDialogError"
+        @update:open="onProductDialogOpenChange"
+        @create="onProductCreate"
+        @close-auto-focus="onProductDialogCloseAutoFocus"
+      />
     </div>
   </div>
 </template>
