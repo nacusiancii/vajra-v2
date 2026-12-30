@@ -185,7 +185,7 @@ export class JournalRepo {
   }
 
   private hydrate(row: JournalRow): Journal {
-    const serialScheme: SerialScheme = row.serial_scheme ?? 'v2'
+    const serialScheme: SerialScheme = row.serial_scheme
     return {
       id: row.id,
       seq: row.seq,

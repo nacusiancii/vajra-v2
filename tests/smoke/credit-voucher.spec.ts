@@ -96,11 +96,11 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   await expect(page.getByTestId('sale-invoice')).toHaveCount(0)
 
   // Printed Credit Voucher & finish badge show the date-free serial (no -DDMMYYYY).
-  await expect(page.getByTestId('credit-finish-sale-id')).toHaveText('CS1')
+  await expect(page.getByTestId('credit-finish-sale-id')).toHaveText('CS-1')
   const printedSerial = await page.getByTestId('credit-finish-sale-id').innerText()
   await expect(page.getByTestId('voucher-number')).toHaveText(printedSerial)
   await expect(page.getByTestId('voucher-stub')).toContainText(`No ${printedSerial}`)
-  await expect(page.getByTestId('voucher-stub')).not.toContainText(/CS1-\d{8}/)
+  await expect(page.getByTestId('voucher-stub')).not.toContainText(/CS-1-\d{8}/)
 
   // Voucher front: company, date, place, mobile, customer, amount.
   await expect(page.getByTestId('voucher-front')).toBeVisible()
@@ -123,7 +123,7 @@ test('credit sale finish shows the voucher and prints it with the Quotation', as
   await page.getByTestId('voucher-show-back').click()
   await expect(page.getByTestId('voucher-back')).toBeVisible()
   await expect(page.getByTestId('voucher-back')).toContainText(`${printedSerial} ·`)
-  await expect(page.getByTestId('voucher-back')).not.toContainText(/CS1-\d{8}/)
+  await expect(page.getByTestId('voucher-back')).not.toContainText(/CS-1-\d{8}/)
   const line = page.getByTestId('voucher-line')
   await expect(line).toHaveCount(1)
   await expect(line).toContainText('Toor Dal')

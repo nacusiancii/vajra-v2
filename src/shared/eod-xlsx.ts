@@ -343,14 +343,15 @@ function buildAuditSheet(
     const excelRow = ws.getRow(r++)
     excelRow.getCell(1).value = dateStr
     excelRow.getCell(2).value = t.id
-    excelRow.getCell(3).value = `${TXN_TYPE_LABELS[t.type]} #${displayTxnSerial(t)}`
+    excelRow.getCell(3).value =
+      `${TXN_TYPE_LABELS[t.type]} #${displayTxnSerial(t, day.serialScheme)}`
     moneyCell(excelRow.getCell(4), t.total)
     excelRow.getCell(5).value = t.successorId ?? 'deleted'
     applyLightBorders(excelRow, cols)
   }
 
   for (const j of voidedJournals) {
-    const serial = displayJournalSerial(j)
+    const serial = displayJournalSerial(j, day.serialScheme)
     const excelRow = ws.getRow(r++)
     excelRow.getCell(1).value = dateStr
     excelRow.getCell(2).value = serial
@@ -361,7 +362,7 @@ function buildAuditSheet(
     applyLightBorders(excelRow, cols)
   }
 
-  setColWidths(ws, [12, 28, 22, 12, 28])
+  setColWidths(ws, [12, 28, 26, 12, 28])
 }
 
 /** Paper group order on Sales & Purchases (label shown in Sale type column). */
@@ -529,7 +530,7 @@ function buildSalesPurchasesSheet(
     const first = r
     for (const t of orders) {
       const party = partyOf(t, customers)
-      const serial = displayTxnSerial(t)
+      const serial = displayTxnSerial(t, day.serialScheme)
       const common = (row: ExcelJS.Row): void => {
         row.getCell(SP.Date).value = dateStr
         row.getCell(SP['Sale type']).value = group.label
@@ -574,7 +575,7 @@ function buildSalesPurchasesSheet(
     r += 2 // blank row between groups, like the paper
   }
 
-  setColWidths(ws, [12, 16, 8, 20, 14, 13, 20, 6, 9, 10, 11, 9, 9, 18, 11, 11, 10, 20])
+  setColWidths(ws, [12, 16, 10, 20, 14, 13, 20, 6, 9, 10, 11, 9, 9, 18, 11, 11, 10, 20])
 }
 
 /** Column contract (pinned by unit tests), A..L. */
@@ -621,7 +622,7 @@ function buildReceiptsPaymentsSheet(
       const row = ws.getRow(r++)
       row.getCell(RP.Date).value = dateStr
       row.getCell(RP.Type).value = TXN_TYPE_LABELS[type]
-      row.getCell(RP['Sl.No']).value = displayTxnSerial(t)
+      row.getCell(RP['Sl.No']).value = displayTxnSerial(t, day.serialScheme)
       row.getCell(RP['Customer name']).value = party.name
       row.getCell(RP.Place).value = party.place
       row.getCell(RP['Ph.No']).value = party.phone
@@ -646,7 +647,7 @@ function buildReceiptsPaymentsSheet(
     r += 2
   }
 
-  setColWidths(ws, [12, 12, 8, 22, 14, 13, 18, 11, 11, 10, 16, 24])
+  setColWidths(ws, [12, 12, 10, 22, 14, 13, 18, 11, 11, 10, 16, 24])
 }
 
 /** Column contract (pinned by unit tests), A..G. */
@@ -678,7 +679,7 @@ function buildJournalsSheet(wb: ExcelJS.Workbook, day: BusinessDay, journals: Jo
     for (const j of live) {
       const row = ws.getRow(r++)
       row.getCell(J.Date).value = dateStr
-      row.getCell(J['Sl.No']).value = displayJournalSerial(j)
+      row.getCell(J['Sl.No']).value = displayJournalSerial(j, day.serialScheme)
       row.getCell(J['Debit Party']).value = j.debit?.name ?? ''
       if (j.debit != null) moneyCell(row.getCell(J['Debit Amount']), j.debit.amount)
       row.getCell(J['Credit Party']).value = j.credit?.name ?? ''
@@ -727,7 +728,7 @@ function buildStockTransfersSheet(wb: ExcelJS.Workbook, day: BusinessDay, txns: 
   const live = liveOf(txns, 'ST')
   let r = PAPER_HEADER_ROW + 1
   for (const t of live) {
-    const serial = displayTxnSerial(t)
+    const serial = displayTxnSerial(t, day.serialScheme)
     const legs = [
       ...t.lines.filter((l) => l.side === 'source'),
       ...t.lines.filter((l) => l.side !== 'source')

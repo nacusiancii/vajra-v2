@@ -71,7 +71,7 @@ test('password-gated transaction delete updates voucher/deleted counts, inventor
   await expect(page.getByTestId('drawer-summary')).toContainText('₹9,000.00')
 
   // Attempting to delete before setting a password directs the user to Settings.
-  const cs1Row = page.getByTestId('txn-row').filter({ hasText: 'CS1' })
+  const cs1Row = page.getByTestId('txn-row').filter({ hasText: 'CS-1' })
   await cs1Row.getByTestId('txn-delete').click()
   await expect(page.getByTestId('delete-dialog')).toBeVisible()
   await expect(page.getByTestId('delete-password-missing')).toBeVisible()
@@ -94,7 +94,7 @@ test('password-gated transaction delete updates voucher/deleted counts, inventor
   await page.getByTestId('delete-password-save').click()
   await expect(page.getByTestId('delete-password-saved')).toBeVisible()
 
-  // Back to Transactions & Records: wrong password keeps CS1 live; right password voids it.
+  // Back to Transactions & Records: wrong password keeps CS-1 live; right password voids it.
   await goHome(page)
   await openManagement(page, 'Transactions')
   await cs1Row.getByTestId('txn-delete').click()
@@ -109,7 +109,7 @@ test('password-gated transaction delete updates voucher/deleted counts, inventor
   await page.getByTestId('delete-confirm').click()
   await expect(page.getByTestId('delete-dialog')).toBeHidden()
 
-  // CS1 is now voided (no edit/delete buttons), Credit Vouchers = 1, Deleted = 1, Credit Sales = ₹3,000.
+  // CS-1 is now voided (no edit/delete buttons), Credit Vouchers = 1, Deleted = 1, Credit Sales = ₹3,000.
   await expect(cs1Row).toContainText('voided')
   await expect(cs1Row.getByTestId('txn-edit')).toHaveCount(0)
   await expect(cs1Row.getByTestId('txn-delete')).toHaveCount(0)
@@ -117,8 +117,8 @@ test('password-gated transaction delete updates voucher/deleted counts, inventor
   await expect(page.getByTestId('summary-deleted')).toContainText('1')
   await expect(page.getByTestId('drawer-summary')).toContainText('₹3,000.00')
 
-  // Editing CS2 → CS2.1 voids CS2 with a successor: Credit Vouchers stays 1, Deleted stays 1.
-  const cs2Row = page.getByTestId('txn-row').filter({ hasText: 'CS2' })
+  // Editing CS-2 → CS-2.1 voids CS-2 with a successor: Credit Vouchers stays 1, Deleted stays 1.
+  const cs2Row = page.getByTestId('txn-row').filter({ hasText: 'CS-2' })
   await cs2Row.getByTestId('txn-edit').click()
   await expect(page.getByTestId('sale-page')).toBeVisible()
   await page.getByTestId('cart-qty').fill('3')
@@ -132,7 +132,7 @@ test('password-gated transaction delete updates voucher/deleted counts, inventor
   await expect(page.getByTestId('summary-deleted')).toContainText('1')
   await expect(page.getByTestId('drawer-summary')).toContainText('₹9,000.00')
 
-  // Inventory reflects reversed CS1 (2 bags back) and edited CS2.1 (3 bags): 10 - 3 - 1 = 6 bags.
+  // Inventory reflects reversed CS-1 (2 bags back) and edited CS-2.1 (3 bags): 10 - 3 - 1 = 6 bags.
   await goHome(page)
   await openManagement(page, 'Inventory')
   await expect(page.getByTestId('inventory-row')).toContainText('6')

@@ -161,7 +161,7 @@ export interface VajraApi {
   printJob(name: string, job: PrintJob): Promise<PrintResult>
   /**
    * Save the window's print layout (`.print-root`) as a PDF in the prints folder
-   * and open it. `filename` is a basename such as `S1-22112026_quotation.pdf`.
+   * and open it. `filename` is a basename such as `S-1-22112026_quotation.pdf`.
    */
   savePdf(filename: string): Promise<SavePdfResult>
 }

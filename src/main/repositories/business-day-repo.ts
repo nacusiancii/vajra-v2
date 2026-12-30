@@ -3,6 +3,7 @@ import { localToday, resolveNextBusinessDayStartDate } from '../../domain/busine
 import { localCalendarDate, planUpdateOpenStartDate } from '../../domain/business-day-date'
 import {
   canApproveRollover,
+  CURRENT_SERIAL_SCHEME,
   projectInventory,
   type BusinessDay,
   type InventoryRow,
@@ -204,8 +205,8 @@ export class BusinessDayRepo {
         .run(day.id)
 
       const next = this.db
-        .prepare(`INSERT INTO business_day (start_date, serial_scheme) VALUES (?, 'v2')`)
-        .run(startDate)
+        .prepare(`INSERT INTO business_day (start_date, serial_scheme) VALUES (?, ?)`)
+        .run(startDate, CURRENT_SERIAL_SCHEME)
       const nextId = Number(next.lastInsertRowid)
 
       const insertOpening = this.db.prepare(

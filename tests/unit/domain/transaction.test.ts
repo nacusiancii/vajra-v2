@@ -3,6 +3,7 @@ import {
   dateToDDMMYYYY,
   displayTxnSerial,
   formatTxnId,
+  isV1TxnId,
   lineStockDelta,
   printedTxnSerial,
   projectInventory,
@@ -13,26 +14,54 @@ import {
 } from '@domain/transaction'
 
 describe('formatTxnId (ADR-0009)', () => {
-  it('builds v2 PREFIXSEQ[.REV]-DDMMYYYY by default for every transaction type and mode', () => {
+  it('builds v3 PREFIX-SEQ[.REV]-DDMMYYYY by default for every transaction type and mode', () => {
     const startDate = '2026-12-26'
-    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 1, startDate })).toBe('S1-26122026')
-    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 1, rev: 1, startDate })).toBe(
+    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 9, startDate })).toBe('S-9-26122026')
+    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 9, rev: 1, startDate })).toBe(
+      'S-9.1-26122026'
+    )
+    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 9, rev: 2, startDate })).toBe(
+      'S-9.2-26122026'
+    )
+    expect(formatTxnId({ type: 'SA', mode: 'credit', seq: 4, startDate })).toBe('CS-4-26122026')
+    expect(formatTxnId({ type: 'SA', mode: 'credit', seq: 4, rev: 2, startDate })).toBe(
+      'CS-4.2-26122026'
+    )
+    expect(formatTxnId({ type: 'PU', mode: 'cash', seq: 1, startDate })).toBe('P-1-26122026')
+    expect(formatTxnId({ type: 'PU', mode: 'credit', seq: 2, startDate })).toBe('CP-2-26122026')
+    expect(formatTxnId({ type: 'RE', seq: 4, startDate })).toBe('R-4-26122026')
+    expect(formatTxnId({ type: 'PA', seq: 1, startDate })).toBe('PMT-1-26122026')
+    expect(formatTxnId({ type: 'IN', seq: 1, startDate })).toBe('I-1-26122026')
+    expect(formatTxnId({ type: 'EX', seq: 1, startDate })).toBe('E-1-26122026')
+    expect(formatTxnId({ type: 'ST', seq: 1, startDate })).toBe('ST-1-26122026')
+    expect(formatTxnId({ type: 'ST', seq: 1, rev: 1, startDate })).toBe('ST-1.1-26122026')
+  })
+
+  it('preserves v2 PREFIXSEQ[.REV]-DDMMYYYY when scheme is v2', () => {
+    const startDate = '2026-12-26'
+    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 1, startDate, scheme: 'v2' })).toBe(
+      'S1-26122026'
+    )
+    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 1, rev: 1, startDate, scheme: 'v2' })).toBe(
       'S1.1-26122026'
     )
-    expect(formatTxnId({ type: 'SA', mode: 'cash', seq: 1, rev: 2, startDate })).toBe(
-      'S1.2-26122026'
+    expect(formatTxnId({ type: 'SA', mode: 'credit', seq: 3, startDate, scheme: 'v2' })).toBe(
+      'CS3-26122026'
     )
-    expect(formatTxnId({ type: 'SA', mode: 'credit', seq: 3, startDate })).toBe('CS3-26122026')
-    expect(formatTxnId({ type: 'SA', mode: 'credit', seq: 3, rev: 1, startDate })).toBe(
-      'CS3.1-26122026'
+    expect(
+      formatTxnId({ type: 'SA', mode: 'credit', seq: 3, rev: 1, startDate, scheme: 'v2' })
+    ).toBe('CS3.1-26122026')
+    expect(formatTxnId({ type: 'PU', mode: 'cash', seq: 1, startDate, scheme: 'v2' })).toBe(
+      'P1-26122026'
     )
-    expect(formatTxnId({ type: 'PU', mode: 'cash', seq: 1, startDate })).toBe('P1-26122026')
-    expect(formatTxnId({ type: 'PU', mode: 'credit', seq: 2, startDate })).toBe('CP2-26122026')
-    expect(formatTxnId({ type: 'RE', seq: 4, startDate })).toBe('R4-26122026')
-    expect(formatTxnId({ type: 'PA', seq: 1, startDate })).toBe('PMT1-26122026')
-    expect(formatTxnId({ type: 'IN', seq: 1, startDate })).toBe('I1-26122026')
-    expect(formatTxnId({ type: 'EX', seq: 1, startDate })).toBe('E1-26122026')
-    expect(formatTxnId({ type: 'ST', seq: 1, startDate })).toBe('ST1-26122026')
+    expect(formatTxnId({ type: 'PU', mode: 'credit', seq: 2, startDate, scheme: 'v2' })).toBe(
+      'CP2-26122026'
+    )
+    expect(formatTxnId({ type: 'RE', seq: 4, startDate, scheme: 'v2' })).toBe('R4-26122026')
+    expect(formatTxnId({ type: 'PA', seq: 1, startDate, scheme: 'v2' })).toBe('PMT1-26122026')
+    expect(formatTxnId({ type: 'IN', seq: 1, startDate, scheme: 'v2' })).toBe('I1-26122026')
+    expect(formatTxnId({ type: 'EX', seq: 1, startDate, scheme: 'v2' })).toBe('E1-26122026')
+    expect(formatTxnId({ type: 'ST', seq: 1, startDate, scheme: 'v2' })).toBe('ST1-26122026')
   })
 
   it('preserves legacy v1 TT[-MODE]-SEQ[.REV]-DDMMYYYY when scheme is v1', () => {
@@ -79,7 +108,42 @@ describe('formatTxnId (ADR-0009)', () => {
     expect(dateToDDMMYYYY('2026-05-31')).toBe('31052026')
   })
 
-  it('displayTxnSerial formats v2 serials with type prefixes by default', () => {
+  it('isV1TxnId only matches unambiguous legacy v1 prefixes and excludes ST-', () => {
+    expect(isV1TxnId('SA-C-1-18072026')).toBe(true)
+    expect(isV1TxnId('PU-R-2-18072026')).toBe(true)
+    expect(isV1TxnId('RE-4-18072026')).toBe(true)
+    expect(isV1TxnId('PA-1-18072026')).toBe(true)
+    expect(isV1TxnId('EX-1-18072026')).toBe(true)
+    expect(isV1TxnId('IN-1-18072026')).toBe(true)
+    // ST-1-DDMMYYYY is shared by v1 and v3 — never misclassify it as unambiguously v1.
+    expect(isV1TxnId('ST-1-26122026')).toBe(false)
+    expect(isV1TxnId('S-1-26122026')).toBe(false)
+    expect(isV1TxnId('CS-1-26122026')).toBe(false)
+    expect(isV1TxnId('S1-26122026')).toBe(false)
+  })
+
+  it('displayTxnSerial formats v3 hyphenated serials by default and derives cleanly from canonical ids', () => {
+    expect(
+      displayTxnSerial({ id: 'S-9-26122026', type: 'SA', seq: 9, rev: 0, saleMode: 'cash' })
+    ).toBe('S-9')
+    expect(
+      displayTxnSerial({ id: 'S-9.1-26122026', type: 'SA', seq: 9, rev: 1, saleMode: 'cash' })
+    ).toBe('S-9.1')
+    expect(
+      displayTxnSerial({ id: 'CS-4.2-26122026', type: 'SA', seq: 4, rev: 2, saleMode: 'credit' })
+    ).toBe('CS-4.2')
+    expect(displayTxnSerial({ type: 'PU', seq: 1, rev: 0, saleMode: 'cash' })).toBe('P-1')
+    expect(displayTxnSerial({ type: 'PU', seq: 2, rev: 0, saleMode: 'credit' })).toBe('CP-2')
+    expect(displayTxnSerial({ type: 'RE', seq: 4, rev: 0, saleMode: null })).toBe('R-4')
+    expect(displayTxnSerial({ type: 'PA', seq: 1, rev: 0, saleMode: null })).toBe('PMT-1')
+    expect(displayTxnSerial({ type: 'IN', seq: 1, rev: 0, saleMode: null })).toBe('I-1')
+    expect(displayTxnSerial({ type: 'EX', seq: 1, rev: 0, saleMode: null })).toBe('E-1')
+    expect(
+      displayTxnSerial({ id: 'ST-1-26122026', type: 'ST', seq: 1, rev: 0, saleMode: null })
+    ).toBe('ST-1')
+  })
+
+  it('displayTxnSerial preserves v2 serials from canonical ids or explicit v2 scheme', () => {
     expect(
       displayTxnSerial({ id: 'S1-26122026', type: 'SA', seq: 1, rev: 0, saleMode: 'cash' })
     ).toBe('S1')
@@ -89,18 +153,31 @@ describe('formatTxnId (ADR-0009)', () => {
     expect(
       displayTxnSerial({ id: 'CS3-26122026', type: 'SA', seq: 3, rev: 0, saleMode: 'credit' })
     ).toBe('CS3')
-    expect(displayTxnSerial({ type: 'PU', seq: 1, rev: 0, saleMode: 'cash' })).toBe('P1')
-    expect(displayTxnSerial({ type: 'PU', seq: 2, rev: 0, saleMode: 'credit' })).toBe('CP2')
-    expect(displayTxnSerial({ type: 'RE', seq: 4, rev: 0, saleMode: null })).toBe('R4')
-    expect(displayTxnSerial({ type: 'PA', seq: 1, rev: 0, saleMode: null })).toBe('PMT1')
-    expect(displayTxnSerial({ type: 'IN', seq: 1, rev: 0, saleMode: null })).toBe('I1')
-    expect(displayTxnSerial({ type: 'EX', seq: 1, rev: 0, saleMode: null })).toBe('E1')
     expect(
       displayTxnSerial({ id: 'ST1-26122026', type: 'ST', seq: 1, rev: 0, saleMode: null })
     ).toBe('ST1')
+    expect(displayTxnSerial({ type: 'PU', seq: 1, rev: 0, saleMode: 'cash' }, 'v2')).toBe('P1')
+    expect(displayTxnSerial({ type: 'PA', seq: 1, rev: 0, saleMode: null, scheme: 'v2' })).toBe(
+      'PMT1'
+    )
   })
 
-  it('displayTxnSerial preserves v1 format when detected from legacy id or explicit scheme', () => {
+  it('displayTxnSerial disambiguates ST-1 between v3 and legacy v1 via explicit serialScheme', () => {
+    const st = { id: 'ST-1-26122026', type: 'ST' as const, seq: 1, rev: 0, saleMode: null }
+    expect(displayTxnSerial(st)).toBe('ST-1')
+    expect(displayTxnSerial(st, 'v3')).toBe('ST-1')
+    expect(displayTxnSerial({ ...st, serialScheme: 'v3' })).toBe('ST-1')
+    expect(displayTxnSerial(st, 'v1')).toBe('1')
+    expect(displayTxnSerial({ ...st, serialScheme: 'v1' })).toBe('1')
+    expect(
+      displayTxnSerial({ id: 'ST-1.1-18072026', type: 'ST', seq: 1, rev: 1, saleMode: null }, 'v1')
+    ).toBe('1.1')
+    expect(
+      displayTxnSerial({ id: 'ST-1.1-26122026', type: 'ST', seq: 1, rev: 1, saleMode: null }, 'v3')
+    ).toBe('ST-1.1')
+  })
+
+  it('displayTxnSerial preserves v1 format when detected from unambiguous legacy id or explicit scheme', () => {
     expect(
       displayTxnSerial({ id: 'SA-C-20-18072026', type: 'SA', seq: 20, rev: 0, saleMode: 'cash' })
     ).toBe('C-20')
@@ -113,15 +190,17 @@ describe('formatTxnId (ADR-0009)', () => {
     expect(
       displayTxnSerial({ id: 'RE-4-18072026', type: 'RE', seq: 4, rev: 0, saleMode: null })
     ).toBe('4')
-    expect(
-      displayTxnSerial({ id: 'ST-1-18072026', type: 'ST', seq: 1, rev: 0, saleMode: null })
-    ).toBe('1')
     expect(displayTxnSerial({ type: 'RE', seq: 4, rev: 2, saleMode: null, scheme: 'v1' })).toBe(
       '4.2'
     )
   })
 
-  it('printedTxnSerial strips trailing -DDMMYYYY for both v2 and v1 ids', () => {
+  it('printedTxnSerial strips trailing -DDMMYYYY for v3, v2, and v1 ids', () => {
+    expect(printedTxnSerial('S-9-26122026')).toBe('S-9')
+    expect(printedTxnSerial('S-9.1-26122026')).toBe('S-9.1')
+    expect(printedTxnSerial({ id: 'CS-4.2-26122026' })).toBe('CS-4.2')
+    expect(printedTxnSerial('PMT-1-26122026')).toBe('PMT-1')
+    expect(printedTxnSerial('ST-1-26122026')).toBe('ST-1')
     expect(printedTxnSerial('S1-26122026')).toBe('S1')
     expect(printedTxnSerial('S1.1-26122026')).toBe('S1.1')
     expect(printedTxnSerial({ id: 'CS3-26122026' })).toBe('CS3')
@@ -129,7 +208,7 @@ describe('formatTxnId (ADR-0009)', () => {
     expect(printedTxnSerial('PMT1-26122026')).toBe('PMT1')
     expect(printedTxnSerial('SA-C-1-26122026')).toBe('SA-C-1')
     expect(printedTxnSerial({ id: 'SA-R-3.1-26122026' })).toBe('SA-R-3.1')
-    expect(printedTxnSerial('CS3')).toBe('CS3')
+    expect(printedTxnSerial('CS-4')).toBe('CS-4')
   })
 })
 

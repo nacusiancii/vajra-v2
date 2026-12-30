@@ -94,6 +94,7 @@ const day: BusinessDay = {
   status: 'open',
   openedAt: '2026-05-23T06:00:00.000Z',
   closedAt: null,
+  serialScheme: 'v1',
   ledgerGeneration: 0,
   lastExportGeneration: null
 }
@@ -337,7 +338,7 @@ const journals: Journal[] = [
     debit: { name: 'Old Party', amount: 10_000, customerId: null },
     voided: true,
     successorId: 2,
-    successorSerial: 'J1.1'
+    successorSerial: 'J-1.1'
   }),
   stubJournal({
     id: 2,
@@ -442,9 +443,10 @@ const ravi: Customer = {
 async function loadWorkbook(
   list: Txn[] = txns,
   journalList: Journal[] = journals,
-  inv: InventoryRow[] = inventory
+  inv: InventoryRow[] = inventory,
+  targetDay: BusinessDay = day
 ): Promise<ExcelJS.Workbook> {
-  const buf = await buildEodReportXlsx(day, list, inv, {
+  const buf = await buildEodReportXlsx(targetDay, list, inv, {
     customers: [ravi],
     journals: journalList
   })
@@ -656,10 +658,10 @@ describe('buildEodReportXlsx', () => {
     expect(header).toEqual([...JOURNALS_HEADERS])
 
     const rows = rowsText(ws, JOURNALS_HEADERS.length).filter((r) => r.some(Boolean))
-    // J1.1 (seq 1, rev 1) first, then J2 (seq 2, rev 0), then Journals total.
+    // J-1.1 (seq 1, rev 1) first, then J-2 (seq 2, rev 0), then Journals total.
     expect(rows.slice(0, 2)).toEqual([
-      ['23-05-2026', 'J1.1', 'Ravi Traders', '300.00', '', '', 'debit only'],
-      ['23-05-2026', 'J2', 'Suresh', '250.00', 'Ramesh', '150.00', 'rate adjustment']
+      ['23-05-2026', 'J-1.1', 'Ravi Traders', '300.00', '', '', 'debit only'],
+      ['23-05-2026', 'J-2', 'Suresh', '250.00', 'Ramesh', '150.00', 'rate adjustment']
     ])
     // Voided / cancelled journals excluded.
     expect(rows.some((r) => r[2] === 'Old Party' || r[4] === 'Cancelled Party')).toBe(false)
@@ -785,6 +787,7 @@ describe('buildEodReportXlsx', () => {
     // Voided txns: ST-1, RE-2, SA-C-3
     expect(ws.getCell(2, 1).value).toBe('23-05-2026')
     expect(ws.getCell(2, 2).value).toBe('ST-1-23052026')
+    expect(ws.getCell(2, 3).value).toBe('Stock Transfer #1')
     expect(ws.getCell(2, 5).value).toBe('ST-1.1-23052026')
 
     expect(ws.getCell(3, 1).value).toBe('23-05-2026')
@@ -795,23 +798,24 @@ describe('buildEodReportXlsx', () => {
     expect(ws.getCell(4, 1).value).toBe('23-05-2026')
     expect(ws.getCell(4, 2).value).toBe('SA-C-3-23052026')
 
-    // Voided/cancelled Journals: J1 (edited -> J1.1) and J3 (cancelled)
+    // Voided/cancelled Journals: J-1 (edited -> J-1.1) and J-3 (cancelled)
     expect(ws.getCell(5, 1).value).toBe('23-05-2026')
-    expect(ws.getCell(5, 2).value).toBe('J1')
-    expect(ws.getCell(5, 3).value).toBe('Journal J1')
+    expect(ws.getCell(5, 2).value).toBe('J-1')
+    expect(ws.getCell(5, 3).value).toBe('Journal J-1')
     expect(ws.getCell(5, 4).value).toBeNull()
-    expect(ws.getCell(5, 5).value).toBe('J1.1')
+    expect(ws.getCell(5, 5).value).toBe('J-1.1')
 
     expect(ws.getCell(6, 1).value).toBe('23-05-2026')
-    expect(ws.getCell(6, 2).value).toBe('J3')
-    expect(ws.getCell(6, 3).value).toBe('Journal J3')
+    expect(ws.getCell(6, 2).value).toBe('J-3')
+    expect(ws.getCell(6, 3).value).toBe('Journal J-3')
     expect(ws.getCell(6, 4).value).toBeNull()
     expect(ws.getCell(6, 5).value).toBe('cancelled')
   })
 
   it('Audit: marks a deleted transaction (voided without successor) as deleted', async () => {
+    const v3Day: BusinessDay = { ...day, serialScheme: 'v3' }
     const deletedSale = stubTxn({
-      id: 'CS5-23052026',
+      id: 'CS-5-23052026',
       type: 'SA',
       saleMode: 'credit',
       voided: true,
@@ -820,12 +824,252 @@ describe('buildEodReportXlsx', () => {
       total: 42_000,
       creditAmount: 42_000
     })
-    const wb = await loadWorkbook([deletedSale], [], [])
+    const wb = await loadWorkbook([deletedSale], [], [], v3Day)
     const audit = sheet(wb, 'Audit')
-    expect(audit.getCell(2, 2).value).toBe('CS5-23052026')
+    expect(audit.getCell(2, 2).value).toBe('CS-5-23052026')
+    expect(audit.getCell(2, 3).value).toBe('Sale #CS-5')
     expect(audit.getCell(2, 4).value).toBe(420)
     expect(audit.getCell(2, 5).value).toBe('deleted')
     expect(sheet(wb, 'Sales & Purchases').rowCount).toBe(PAPER_HEADER_ROW)
+  })
+
+  it('v3 Business Day formats hyphenated serials across every sheet including ST-1 without v1 ambiguity', async () => {
+    const v3Day: BusinessDay = { ...day, serialScheme: 'v3' }
+    const v3Txns: Txn[] = [
+      stubTxn({
+        id: 'CS-4.2-23052026',
+        type: 'SA',
+        voided: false,
+        seq: 4,
+        rev: 2,
+        saleMode: 'credit',
+        customerId: 7,
+        customerName: 'Ravi Traders',
+        creditAmount: 120_000,
+        total: 120_000,
+        lines: [stubLine({ id: 1, productName: 'Moong Dal', lineTotal: 120_000 })]
+      }),
+      stubTxn({
+        id: 'S-9.1-23052026',
+        type: 'SA',
+        voided: false,
+        seq: 9,
+        rev: 1,
+        saleMode: 'cash',
+        walkinName: 'Walk in',
+        cashIn: 50_000,
+        total: 50_000,
+        lines: [stubLine({ id: 2, productName: 'Toor Dal', lineTotal: 50_000 })]
+      }),
+      stubTxn({
+        id: 'P-1-23052026',
+        type: 'PU',
+        voided: false,
+        seq: 1,
+        saleMode: 'cash',
+        customerName: 'Supplier Co',
+        cashOut: 10_000,
+        total: 10_000,
+        lines: [stubLine({ id: 3, productName: 'Toor Dal', lineTotal: 10_000, stockDelta: 50_000 })]
+      }),
+      stubTxn({
+        id: 'CP-2-23052026',
+        type: 'PU',
+        voided: false,
+        seq: 2,
+        saleMode: 'credit',
+        customerName: 'Mill Direct',
+        creditAmount: 80_000,
+        total: 80_000,
+        lines: [
+          stubLine({ id: 4, productName: 'Moong Dal', lineTotal: 80_000, stockDelta: 50_000 })
+        ]
+      }),
+      stubTxn({
+        id: 'R-4-23052026',
+        type: 'RE',
+        voided: false,
+        seq: 4,
+        customerId: 7,
+        customerName: 'Ravi Traders',
+        cashIn: 5_000,
+        total: 5_000
+      }),
+      stubTxn({
+        id: 'I-1-23052026',
+        type: 'IN',
+        voided: false,
+        seq: 1,
+        label: 'Commission',
+        cashIn: 500,
+        total: 500
+      }),
+      stubTxn({
+        id: 'E-1-23052026',
+        type: 'EX',
+        voided: false,
+        seq: 1,
+        label: 'Tea',
+        cashOut: 200,
+        total: 200
+      }),
+      stubTxn({
+        id: 'PMT-1-23052026',
+        type: 'PA',
+        voided: false,
+        seq: 1,
+        customerName: 'Supplier Co',
+        cashOut: 3_000,
+        total: 3_000
+      }),
+      stubTxn({
+        id: 'ST-1-23052026',
+        type: 'ST',
+        voided: true,
+        seq: 1,
+        successorId: 'ST-1.1-23052026',
+        lines: [
+          stubLine({
+            id: 5,
+            side: 'source',
+            productName: 'Toor Dal',
+            qty: 1,
+            bagSizeG: 50_000,
+            stockDelta: -50_000,
+            lineTotal: 0
+          })
+        ]
+      }),
+      stubTxn({
+        id: 'ST-1.1-23052026',
+        type: 'ST',
+        voided: false,
+        seq: 1,
+        rev: 1,
+        remarks: 'rebag',
+        lines: [
+          stubLine({
+            id: 6,
+            side: 'source',
+            productName: 'Toor Dal',
+            qty: 2,
+            bagSizeG: 50_000,
+            stockDelta: -100_000,
+            lineTotal: 0
+          }),
+          stubLine({
+            id: 7,
+            side: 'target',
+            productName: 'Toor Dal 25kg',
+            qty: 4,
+            bagSizeG: 25_000,
+            stockDelta: 100_000,
+            lineTotal: 0
+          })
+        ]
+      })
+    ]
+    const v3Journals: Journal[] = [
+      stubJournal({
+        id: 1,
+        seq: 1,
+        rev: 0,
+        serialScheme: 'v3',
+        debit: { name: 'Ravi', amount: 10_000, customerId: null },
+        voided: true,
+        successorId: 2,
+        successorSerial: 'J-1.1'
+      }),
+      stubJournal({
+        id: 2,
+        seq: 1,
+        rev: 1,
+        serialScheme: 'v3',
+        debit: { name: 'Ravi', amount: 20_000, customerId: null }
+      })
+    ]
+
+    const wb = await loadWorkbook(v3Txns, v3Journals, [], v3Day)
+
+    const sp = sheet(wb, 'Sales & Purchases')
+    const spCol = (h: (typeof SALES_PURCHASES_HEADERS)[number]): number =>
+      SALES_PURCHASES_HEADERS.indexOf(h)
+    const spSlNos = rowsText(sp, SALES_PURCHASES_HEADERS.length)
+      .filter((r) => r[spCol('Date')] !== '')
+      .map((r) => r[spCol('Sl.No')])
+    expect(spSlNos).toEqual(['CS-4.2', 'CS-4.2', 'S-9.1', 'S-9.1', 'P-1', 'P-1', 'CP-2', 'CP-2'])
+
+    const rp = sheet(wb, 'Receipts & Payments')
+    const rpCol = (h: (typeof RECEIPTS_PAYMENTS_HEADERS)[number]): number =>
+      RECEIPTS_PAYMENTS_HEADERS.indexOf(h)
+    const rpSlNos = rowsText(rp, RECEIPTS_PAYMENTS_HEADERS.length)
+      .filter((r) => r[rpCol('Date')] !== '')
+      .map((r) => r[rpCol('Sl.No')])
+    expect(rpSlNos).toEqual(['R-4', 'I-1', 'E-1', 'PMT-1'])
+
+    const jWs = sheet(wb, 'Journals')
+    expect(jWs.getCell(4, 2).value).toBe('J-1.1')
+
+    // Stock Transfers sheet must show 'ST-1.1' (not legacy v1 '1.1').
+    const stWs = sheet(wb, 'Stock Transfers')
+    expect(stWs.getCell(4, 2).value).toBe('ST-1.1')
+    expect(stWs.getCell(5, 2).value).toBe('ST-1.1')
+
+    // Audit sheet: full canonical id, display label with hyphenated serial, and canonical successorId.
+    const audit = sheet(wb, 'Audit')
+    expect(audit.getCell(2, 2).value).toBe('ST-1-23052026')
+    expect(audit.getCell(2, 3).value).toBe('Stock Transfer #ST-1')
+    expect(audit.getCell(2, 5).value).toBe('ST-1.1-23052026')
+    expect(audit.getCell(3, 2).value).toBe('J-1')
+    expect(audit.getCell(3, 3).value).toBe('Journal J-1')
+    expect(audit.getCell(3, 5).value).toBe('J-1.1')
+  })
+
+  it('v2 Business Day preserves unhyphenated serials across sheets', async () => {
+    const v2Day: BusinessDay = { ...day, serialScheme: 'v2' }
+    const v2Txns: Txn[] = [
+      stubTxn({
+        id: 'S1-23052026',
+        type: 'SA',
+        voided: false,
+        seq: 1,
+        saleMode: 'cash',
+        walkinName: 'Walk in',
+        cashIn: 50_000,
+        total: 50_000,
+        lines: [stubLine({ id: 1, productName: 'Toor Dal', lineTotal: 50_000 })]
+      }),
+      stubTxn({
+        id: 'ST1-23052026',
+        type: 'ST',
+        voided: false,
+        seq: 1,
+        lines: [
+          stubLine({
+            id: 2,
+            side: 'source',
+            productName: 'Toor Dal',
+            qty: 1,
+            bagSizeG: 50_000,
+            stockDelta: -50_000,
+            lineTotal: 0
+          })
+        ]
+      })
+    ]
+    const v2Journals: Journal[] = [
+      stubJournal({
+        id: 1,
+        seq: 1,
+        rev: 0,
+        serialScheme: 'v2',
+        debit: { name: 'Ravi', amount: 10_000, customerId: null }
+      })
+    ]
+    const wb = await loadWorkbook(v2Txns, v2Journals, [], v2Day)
+    expect(sheet(wb, 'Sales & Purchases').getCell(4, 3).value).toBe('S1')
+    expect(sheet(wb, 'Stock Transfers').getCell(4, 2).value).toBe('ST1')
+    expect(sheet(wb, 'Journals').getCell(4, 2).value).toBe('J1')
   })
 
   it('handles an empty day cleanly across all 7 sheets with no stray subtotals', async () => {

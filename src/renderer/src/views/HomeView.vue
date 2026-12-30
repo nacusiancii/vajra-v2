@@ -363,8 +363,8 @@ const managementLinks: HomeLink[] = [
               data-testid="home-txn-row"
             >
               <span class="flex min-w-0 flex-1 items-center gap-2">
-                <span class="tabular-nums text-muted-foreground"
-                  >#{{ displayTxnSerial(row.txn) }}</span
+                <span class="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground"
+                  >#{{ displayTxnSerial(row.txn, day?.serialScheme) }}</span
                 >
                 <span class="font-medium">{{ TXN_TYPE_LABELS[row.txn.type] }}</span>
                 <Badge v-if="row.txn.saleMode === 'credit'" variant="outline" class="text-xs"
@@ -379,7 +379,7 @@ const managementLinks: HomeLink[] = [
                   size="icon"
                   type="button"
                   data-testid="txn-edit"
-                  :aria-label="`Edit ${TXN_TYPE_LABELS[row.txn.type]} #${displayTxnSerial(row.txn)}`"
+                  :aria-label="`Edit ${TXN_TYPE_LABELS[row.txn.type]} #${displayTxnSerial(row.txn, day?.serialScheme)}`"
                   @click="editTransaction(row.txn)"
                 >
                   <Pencil class="size-4" />
@@ -392,8 +392,8 @@ const managementLinks: HomeLink[] = [
               data-testid="home-journal-row"
             >
               <span class="flex min-w-0 flex-1 items-center gap-2">
-                <span class="tabular-nums text-muted-foreground">{{
-                  displayJournalSerial(row.journal)
+                <span class="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">{{
+                  displayJournalSerial(row.journal, day?.serialScheme)
                 }}</span>
                 <Badge variant="outline">Journal</Badge>
                 <span class="truncate text-muted-foreground">{{
@@ -414,7 +414,7 @@ const managementLinks: HomeLink[] = [
                   size="icon"
                   type="button"
                   data-testid="journal-edit"
-                  :aria-label="`Edit Journal ${displayJournalSerial(row.journal)}`"
+                  :aria-label="`Edit Journal ${displayJournalSerial(row.journal, day?.serialScheme)}`"
                   @click="editJournal(row.journal)"
                 >
                   <Pencil class="size-4" />
