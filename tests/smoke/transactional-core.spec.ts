@@ -127,6 +127,8 @@ test('catalog → purchase → sale → inventory → rollover', async ({ page }
 
   // ── Rollover: export required, then closing 8 becomes next Opening Stock ──
   await openManagement(page, 'Rollover')
+  await expect(page.getByTestId('rollover-stock-row')).toHaveCount(1)
+  await expect(page.getByTestId('rollover-stock-row')).toContainText('Toor Dal')
   await expect(page.getByTestId('rollover-export-gate-info')).toBeVisible()
   await expect(page.getByTestId('rollover-approve-open')).toBeDisabled()
   // Export records the ledger watermark (download path may be discarded in CI).

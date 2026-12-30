@@ -29,6 +29,7 @@ import {
   type Txn,
   type TxnLine
 } from '@domain/transaction'
+import { hasInventoryActivity } from '@domain/inventory'
 import { displayJournalSerial, type Journal } from '@domain/journal'
 import type { Customer } from '@domain/types'
 import { gToKg, paiseToRupees, stockGToDefaultBags } from '@domain/units'
@@ -264,17 +265,6 @@ export const INVENTORY_HEADERS = [
   'Physical',
   'Diff'
 ] as const
-
-function hasInventoryActivity(row: InventoryRow): boolean {
-  return (
-    row.opening !== 0 ||
-    row.purchased !== 0 ||
-    row.sold !== 0 ||
-    row.transferIn !== 0 ||
-    row.transferOut !== 0 ||
-    row.closing !== 0
-  )
-}
 
 function buildInventorySheet(
   wb: ExcelJS.Workbook,
